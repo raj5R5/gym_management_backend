@@ -20,7 +20,7 @@ function dto(record) {
   return { id: String(record._id), gymId: String(record.gymId), memberId: String(record.memberId),
     subscriptionId: String(record.subscriptionId), amountPaise: record.amountPaise, status: record.status,
     paymentMethod: record.paymentMethod, paidAt: record.paidAt, transactionReference: record.transactionReference,
-    notes: record.notes, recordedByUserId: record.recordedByUserId ? String(record.recordedByUserId) : undefined,
+    notes: record.notes, isOpeningBalance: record.isOpeningBalance === true || undefined, recordedByUserId: record.recordedByUserId ? String(record.recordedByUserId) : undefined,
     createdAt: record.createdAt, updatedAt: record.updatedAt };
 }
 function createPaymentService({ Gym, Payment, MemberSubscription, MemberProfile, TrainerProfile, TrainerMemberAssignment, authorizationService }) {
@@ -56,9 +56,10 @@ function createPaymentService({ Gym, Payment, MemberSubscription, MemberProfile,
       ...relationshipStages(selected)]);
     if (!records.length) fail('PAYMENT_NOT_FOUND'); return records[0];
   }
-  function validatedPayment(input, gymId, recordedByUserId) {
+  function validatedPayment(input, gymId, recordedByUserId, opening = false) {
     const data = parse(createPayment, input);
-    if (['upi', 'bank_transfer', 'card'].includes(data.paymentMethod) && !data.transactionReference) fail('VALIDATION_ERROR');
+    // An opening payment predates the app: its UPI or card reference is rarely known.
+    if (!opening && ['upi', 'bank_transfer', 'card'].includes(data.paymentMethod) && !data.transactionReference) fail('VALIDATION_ERROR');
     if (data.transactionReference && [gymId, data.memberId, data.subscriptionId, recordedByUserId]
       .some((id) => id.toLowerCase() === data.transactionReference.toLowerCase())) fail('VALIDATION_ERROR');
     return data;
@@ -138,10 +139,10 @@ function createPaymentService({ Gym, Payment, MemberSubscription, MemberProfile,
         throw error;
       } finally { await session.endSession(); }
     },
-    async createForPurchase(auth, authorization, input, session) {
+    async createForPurchase(auth, authorization, input, session, { opening = false } = {}) {
       if (!session?.inTransaction() || session.client !== Payment.db.getClient()) fail('INVALID_TRANSACTION_CONTEXT');
       const selected = await readScope(auth, authorization); const recordedByUserId = String(auth.user._id);
-      const data = validatedPayment(input, selected.gymId, recordedByUserId);
+      const data = { ...validatedPayment(input, selected.gymId, recordedByUserId, opening), ...(opening ? { isOpeningBalance: true } : {}) };
       if (selected.trainerId && !await TrainerMemberAssignment.exists({ gymId: selected.gymId,
         trainerId: selected.trainerId, memberId: data.memberId, status: 'active' }).session(session)) fail('MEMBER_NOT_FOUND');
       return insertPayment(selected.gymId, data, recordedByUserId, session);

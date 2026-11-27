@@ -25,7 +25,7 @@ function resultDto(operationId, member, subscription, payment) {
     member: pick(member, ['id', 'gymId', 'branchId', 'memberCode', 'firstName', 'lastName', 'status']),
     subscription: subscription ? pick(subscription, ['id', 'membershipPlanId', 'planNameSnapshot', 'durationDaysSnapshot',
       'pricePaiseSnapshot', 'startDate', 'endDate', 'status', 'isCurrentlyActive']) : null,
-    payment: payment ? pick(payment, ['id', 'subscriptionId', 'amountPaise', 'paymentMethod', 'paidAt', 'transactionReference']) : null,
+    payment: payment ? pick(payment, ['id', 'subscriptionId', 'amountPaise', 'paymentMethod', 'paidAt', 'transactionReference', 'isOpeningBalance']) : null,
     billing: { planPricePaise: price, discountPaise: 0, amountReceivedPaise: received,
       outstandingBalancePaise: Number(BigInt(price) - BigInt(received)) },
   }));
@@ -67,7 +67,9 @@ function createCompleteOnboardingService({ MemberOnboardingOperation, Gym, GymAc
         const initial = data.membership?.payment;
         const payment = initial?.amountPaise > 0 ? await paymentService.createForPurchase(auth, selected, {
           memberId: member.id, subscriptionId: subscription.id, amountPaise: initial.amountPaise,
-          paymentMethod: initial.method, paidAt: initial.paidAt, transactionReference: initial.reference }, session) : null;
+          paymentMethod: initial.method, paidAt: initial.paidAt, transactionReference: initial.reference,
+          ...(initial.openingBalance ? { notes: 'Paid before using the app' } : {}) }, session,
+          { opening: initial.openingBalance === true }) : null;
         const operationId = new Types.ObjectId();
         const result = resultDto(operationId, data.member.branchId ? { ...member, branchId: data.member.branchId } : member, subscription, payment);
         await MemberOnboardingOperation.create([{ _id: operationId, ...filter, requestDigest, result }], { session });

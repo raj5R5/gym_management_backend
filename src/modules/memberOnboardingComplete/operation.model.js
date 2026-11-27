@@ -14,7 +14,7 @@ const subscription = new Schema({ id, membershipPlanId: id, planNameSnapshot: { 
   isCurrentlyActive: { type: Boolean, required: true } }, options);
 const payment = new Schema({ id, subscriptionId: id, amountPaise: money,
   paymentMethod: { type: String, required: true, enum: methods }, paidAt: { type: String, required: true },
-  transactionReference: String }, options);
+  transactionReference: String, isOpeningBalance: Boolean }, options);
 const billing = new Schema({ planPricePaise: money, discountPaise: { ...money, max: 0 },
   amountReceivedPaise: money, outstandingBalancePaise: money }, options);
 const result = new Schema({ operationId: id, member: { type: member, required: true },

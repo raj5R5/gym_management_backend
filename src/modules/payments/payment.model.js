@@ -11,6 +11,8 @@ const schema = new Schema({
   paidAt: { type: Date, required: true, immutable: true, min: new Date('1970-01-01T00:00:00Z'), validate: (value) => value <= new Date() },
   transactionReference: { type: String, trim: true, immutable: true, minlength: 3, maxlength: 120, match: /^[A-Za-z0-9][A-Za-z0-9 ._:/-]*$/ },
   notes: { type: String, trim: true, immutable: true, minlength: 1, maxlength: 2000 },
+  // Money a member paid before the gym started using the app, entered once on import.
+  isOpeningBalance: { type: Boolean, immutable: true },
   idempotencyKeyDigest: { type: String, immutable: true, match: /^[a-f0-9]{64}$/ },
   requestDigest: { type: String, immutable: true, match: /^[a-f0-9]{64}$/ },
   recordedByUserId: { type: Schema.Types.ObjectId, ref: 'UserAccount', immutable: true },

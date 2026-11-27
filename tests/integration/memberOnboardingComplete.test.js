@@ -113,6 +113,24 @@ for (const [label, amount, balance] of [['full', 150000, 0], ['partial', 40000, 
     if (amount) { assert.equal(data.payment.amountPaise, amount); assert.equal(data.payment.subscriptionId, data.subscription.id); }
     else assert.equal(data.payment, null);
   });
+test('existing member: past start and an opening payment dated before the app', async () => {
+  const paidAt = new Date(`${day(-10)}T06:30:00.000Z`).toISOString();
+  const data = await complete(await login(), body(membership({ startDate: day(-10),
+    payment: payment({ method: 'upi', amountPaise: 100000, paidAt, openingBalance: true }) })));
+  await counts(1, 1, 1, 1);
+  // Ten days into a thirty-day plan, still running, with the rest owed.
+  assert.equal(data.subscription.startDate, day(-10)); assert.equal(data.subscription.isCurrentlyActive, true);
+  assert.equal(data.billing.outstandingBalancePaise, 50000);
+  assert.equal(data.payment.isOpeningBalance, true); assert.equal(data.payment.paidAt, paidAt);
+  const saved = await models.Payment.findById(data.payment.id).lean();
+  assert.equal(saved.isOpeningBalance, true); assert.equal(saved.notes, 'Paid before using the app');
+  assert.equal(saved.transactionReference, undefined, 'an old UPI payment needs no reference');
+});
+test('a normal UPI payment still needs its reference', async () => {
+  error(await send(await login(), body(membership({ payment: payment({ method: 'upi', amountPaise: 100000 }) }))),
+    400, 'VALIDATION_ERROR');
+  await counts();
+});
 test('zero-priced plan with zero payment is supported without a payment record', async () => {
   await models.MembershipPlan.updateOne({ _id: planA._id }, { price: 0 });
   const data = await complete(await login(), body(membership({ payment: payment({ amountPaise: 0 }) })));

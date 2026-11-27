@@ -11,7 +11,10 @@ const payment = z.strictObject({
   amountPaise: z.number().int().min(0).max(MAX_PRICE_PAISE),
   paidAt: createPayment.shape.paidAt,
   reference: createPayment.shape.transactionReference.optional(),
-}).refine((value) => value.amountPaise === 0 || !['upi', 'bank_transfer', 'card'].includes(value.method)
+  // Paid before the gym used the app: dated in the past, reference optional.
+  openingBalance: z.boolean().optional(),
+}).refine((value) => value.amountPaise === 0 || value.openingBalance === true
+  || !['upi', 'bank_transfer', 'card'].includes(value.method)
   || Boolean(value.reference), 'A reference is required for this payment method');
 const completeOnboarding = z.strictObject({
   // Legacy frozen requests must retain their original digest and receipt.

@@ -125,3 +125,13 @@ After a timeout, lost response or post-commit confirmation failure, retry the or
 - Gym-wide serialization is a deliberate consistency tradeoff suited to the current small-team architecture; monitor contention as throughput grows.
 - This operation does not provision a member login or activation credential. Use the existing separate member-account workflow where required.
 - Tests use owned temporary local MongoDB processes, including a replica set, without loading `.env` or using development/production data.
+
+## Existing members (opening payment)
+
+Gyms moving to the app add members who joined earlier. Send `membership.startDate`
+as the date their current plan began (it may be in the past), and put what they
+already paid in `membership.payment` with `openingBalance: true` and `paidAt` on or
+after that start date. The payment is saved with `isOpeningBalance: true` and the
+note "Paid before using the app"; a UPI, bank or card reference is optional for it.
+Its date keeps it out of today's collections; reports count it in the month it was
+paid. A normal (non-opening) UPI, bank or card payment still needs its reference.
