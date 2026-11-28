@@ -98,6 +98,12 @@ const publicErrors = {
   BOOTSTRAP_FORBIDDEN: [403, 'Bootstrap routes require a local development client.'],
   CORS_ORIGIN_DENIED: [403, 'Origin is not allowed.'],
   RATE_LIMITED: [429, 'Too many requests. Please try again later.'],
+  ACCOUNT_TEMPORARILY_LOCKED: [429, 'Too many wrong passwords. Wait 15 minutes, or use Recover access.'],
+  CURRENT_PASSWORD_INCORRECT: [400, 'Your current password is not correct.'],
+  PASSWORD_UNCHANGED: [400, 'Choose a password different from your current one.'],
+  EMAIL_ALREADY_VERIFIED: [409, 'Your email is already verified.'],
+  INVALID_VERIFICATION_CODE: [400, 'That code is not correct or has expired. Request a new code.'],
+  EMAIL_DELIVERY_UNAVAILABLE: [503, 'Email could not be sent right now. Try again later.'],
 };
 
 function errorHandler(error, req, res, next) {

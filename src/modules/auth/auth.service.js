@@ -4,7 +4,7 @@ const { freshRefreshToken, digestToken, issueAccessToken, verifyAccessToken } = 
 function denied(code = 'INVALID_AUTHENTICATION') {
   const error = new Error('Authentication failed.'); error.code = code; return error;
 }
-function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTokenRecord, config, logger }) {
+function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTokenRecord, config, logger, loginThrottle }) {
   function securityEvent(event, outcome, audit = {}, { userId, sessionId, reason } = {}) {
     (audit.logger || logger)?.info({ event, outcome, requestId: audit.requestId,
       ...(userId ? { userId: String(userId) } : {}),
@@ -22,7 +22,8 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
       .select('_id').lean();
     const active = new Set(gyms.map((gym) => String(gym._id)));
     return {
-      user: { id: String(user._id), email: user.email, displayName: user.displayName, status: user.status },
+      user: { id: String(user._id), email: user.email, displayName: user.displayName, status: user.status,
+        emailVerified: Boolean(user.emailVerifiedAt) },
       gymAccess: grants.filter((grant) => active.has(String(grant.gymId))).map((grant) => ({
         id: String(grant._id), gymId: String(grant.gymId), role: grant.role, status: grant.status,
       })),
@@ -44,12 +45,15 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
       return { passwordProvisioned: true };
     },
     async login({ email, password, client }, audit) {
+      await loginThrottle?.check(email);
       const user = await UserAccount.findOne({ normalizedEmail: normalizeEmail(email) }).select('+passwordHash').lean();
       const valid = await verifyPassword(user?.passwordHash, password);
       if (!valid || user?.status !== 'active') {
         securityEvent('auth.login', 'failure', audit);
+        await loginThrottle?.failed(email);
         throw denied('INVALID_CREDENTIALS');
       }
+      await loginThrottle?.succeeded(email);
       const now = new Date();
       const raw = freshRefreshToken();
       const expiresAt = new Date(now.getTime() + config.sessionTtl * 1000);

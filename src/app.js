@@ -98,6 +98,10 @@ const cookieParser = require('cookie-parser');
 const { getAuthSessionModel } = require('./modules/auth/authSession.model');
 const { getRefreshTokenModel } = require('./modules/auth/refreshToken.model');
 const { createAuthService } = require('./modules/auth/auth.service');
+const { createLoginThrottle } = require('./modules/accountSecurity/login.throttle');
+const { createAccountSecurityService } = require('./modules/accountSecurity/security.service');
+const { createAccountSecurityRouter } = require('./modules/accountSecurity/security.routes');
+const { getLoginThrottleModel, getEmailVerificationModel } = require('./modules/accountSecurity/security.model');
 const { createAuthRouter } = require('./modules/auth/auth.routes');
 const { createOwnerRegistrationService } = require('./modules/ownerRegistration/registration.service');
 const { createOwnerRegistrationRouter } = require('./modules/ownerRegistration/registration.routes');
@@ -195,11 +199,17 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
       GymAccess: getGymAccessModel(database.connection), Gym: getGymModel(database.connection),
       AuthSession: getAuthSessionModel(database.connection),
       RefreshTokenRecord: getRefreshTokenModel(database.connection), config, logger,
+      loginThrottle: createLoginThrottle(getLoginThrottleModel(database.connection)),
     });
     mountRouter('/api/v1/auth', createAuthRouter(authService, config));
+    const securityDelivery = recoveryDelivery ?? createRecoveryDelivery(config);
+    mountRouter('/api/v1/account', createAccountSecurityRouter(createAccountSecurityService({
+      UserAccount: getUserAccountModel(database.connection), AuthSession: getAuthSessionModel(database.connection),
+      RefreshTokenRecord: getRefreshTokenModel(database.connection),
+      EmailVerification: getEmailVerificationModel(database.connection), delivery: securityDelivery, logger }), authService));
     const recoveryService = createRecoveryService({ UserAccount: getUserAccountModel(database.connection),
       AuthSession: getAuthSessionModel(database.connection), RefreshTokenRecord: getRefreshTokenModel(database.connection),
-      PasswordRecovery: getPasswordRecoveryModel(database.connection), delivery: recoveryDelivery ?? createRecoveryDelivery(config),
+      PasswordRecovery: getPasswordRecoveryModel(database.connection), delivery: securityDelivery,
       ttl: config.recovery?.ttl ?? 900, logger });
     app.locals.recoveryService = recoveryService;
     mountRouter('/api/v1/auth', createRecoveryRouter(recoveryService));

@@ -117,6 +117,8 @@ async function startServer({
         database.connection.models.MemberActivation.createIndexes(),
         database.connection.models.MemberOnboardingOperation.createIndexes(),
         database.connection.models.NotificationSeen?.createIndexes(),
+        database.connection.models.LoginThrottle?.createIndexes(),
+        database.connection.models.EmailVerification?.createIndexes(),
       ]);
     }
     if (config.enableBootstrapRoutes && ['development', 'test'].includes(config.nodeEnv)) {

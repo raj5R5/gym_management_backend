@@ -18,6 +18,10 @@ function createRecoveryDelivery(config, createTransport = nodemailer.createTrans
       return send(email, 'MuscleDesk account recovery',
         `Your MuscleDesk recovery code is:\n\n${token}\n\nPaste it into Recover access in MuscleDesk. It expires in ${minutes} minutes and can be used once. If you did not request this, ignore it. Never send this code or your password to support.`);
     },
+    sendVerification({ email, code, minutes }) {
+      return send(email, 'Verify your MuscleDesk email',
+        `Your MuscleDesk email verification code is:\n\n${code}\n\nEnter it in MuscleDesk. It expires in ${minutes} minutes. If you did not ask for this, ignore this email.`);
+    },
     sendChanged({ email }) {
       return send(email, 'MuscleDesk password changed',
         'Your MuscleDesk password was changed. Existing sessions have been revoked. If this was not you, use Recover access and contact the published support address. Do not send passwords or recovery codes to support.');
