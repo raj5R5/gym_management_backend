@@ -5,12 +5,12 @@ const validate = require('../../middleware/validate');
 const { authLimiter } = require('../auth/auth.routes');
 const { objectId } = require('../gyms/gym.validation');
 
-const password = z.string().min(1).max(128);
+const { appCredential, exactlyOne } = require('./credential');
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const emptyQuery = z.strictObject({});
 const schemas = {
-  preview: z.strictObject({ currentPassword: password, choices: z.array(z.unknown()).max(50) }),
-  accept: z.strictObject({ currentPassword: password, jobId: objectId, gymId: objectId }),
+  preview: z.strictObject({ ...appCredential, choices: z.array(z.unknown()).max(50) }).refine(exactlyOne),
+  accept: z.strictObject({ ...appCredential, jobId: objectId, gymId: objectId }).refine(exactlyOne),
   confirm: z.strictObject({ jobId: objectId, token, acknowledgement: z.literal('DELETE_MY_ACCOUNT'), closeGymIds: z.array(objectId).max(50) }),
   status: z.strictObject({ id: objectId, statusToken: token }),
 };
@@ -27,8 +27,8 @@ function createAccountDeletionAutomationRouter(engine, authService) {
     send(req, res, await engine.options(bearer(req)));
   });
   router.post('/account-deletion/preview', auth, authLimiter(10), validate({ body: schemas.preview }), async (req, res) => {
-    const { currentPassword, choices } = req.validated.body;
-    send(req, res, { preview: await engine.preview(bearer(req), currentPassword, choices) });
+    const { currentPassword, otpCode, choices } = req.validated.body;
+    send(req, res, { preview: await engine.preview(bearer(req), { currentPassword, otpCode }, choices) });
   });
   router.post('/account-deletion/confirm', auth, authLimiter(10), validate({ body: schemas.confirm }), async (req, res) => {
     const { jobId, ...input } = req.validated.body;
@@ -38,8 +38,8 @@ function createAccountDeletionAutomationRouter(engine, authService) {
     send(req, res, { handoffs: await engine.handoffs(bearer(req)) });
   });
   router.post('/account-deletion/handoffs/accept', auth, authLimiter(10), validate({ body: schemas.accept }), async (req, res) => {
-    const { currentPassword, jobId, gymId } = req.validated.body;
-    send(req, res, await engine.acceptTransfer(bearer(req), currentPassword, jobId, gymId));
+    const { currentPassword, otpCode, jobId, gymId } = req.validated.body;
+    send(req, res, await engine.acceptTransfer(bearer(req), { currentPassword, otpCode }, jobId, gymId));
   });
   // No login: the account may already be erased. The status proof is in the body, never the URL.
   router.post('/account-deletion/status', authLimiter(60), validate({ body: schemas.status }), async (req, res) => {

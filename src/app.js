@@ -103,6 +103,10 @@ const { createAccountSecurityService } = require('./modules/accountSecurity/secu
 const { createAccountSecurityRouter } = require('./modules/accountSecurity/security.routes');
 const { getLoginThrottleModel, getEmailVerificationModel } = require('./modules/accountSecurity/security.model');
 const { createAuthRouter } = require('./modules/auth/auth.routes');
+const { createPhoneAuthRouter, createAccountPhoneRouter } = require('./modules/phoneOtp/otp.routes');
+const { createPhoneOtpService } = require('./modules/phoneOtp/otp.service');
+const { createOtpProvider } = require('./modules/phoneOtp/otp.provider');
+const { getPhoneOtpModel, getPhoneSignupTicketModel } = require('./modules/phoneOtp/otp.model');
 const { createOwnerRegistrationService } = require('./modules/ownerRegistration/registration.service');
 const { createOwnerRegistrationRouter } = require('./modules/ownerRegistration/registration.routes');
 const helmet = require('helmet');
@@ -124,7 +128,8 @@ const { getGymAccessModel } = require('./modules/gymAccess/gymAccess.model');
 const { createGymAccessService } = require('./modules/gymAccess/gymAccess.service');
 const { createGymAccessRouter } = require('./modules/gymAccess/gymAccess.routes');
 
-function buildApp({ config, logger = createLogger(config), database, photoStorage, ownerPhotoStorage, recoveryDelivery, bootstrap = false } = {}) {
+function buildApp({ config, logger = createLogger(config), database, photoStorage, ownerPhotoStorage, recoveryDelivery, otpProvider,
+  bootstrap = false } = {}) {
   const app = express();
   const mountRouter = (path, ...handlers) => app.use(path, routeTemplatePrefix(path), ...handlers);
   app.disable('x-powered-by');
@@ -202,6 +207,12 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
       loginThrottle: createLoginThrottle(getLoginThrottleModel(database.connection)),
     });
     mountRouter('/api/v1/auth', createAuthRouter(authService, config));
+    const otpService = createPhoneOtpService({ PhoneOtp: getPhoneOtpModel(database.connection),
+      PhoneSignupTicket: getPhoneSignupTicketModel(database.connection),
+      provider: otpProvider === undefined ? createOtpProvider(config, { logger }) : otpProvider });
+    app.locals.otpService = otpService;
+    mountRouter('/api/v1/account', createAccountPhoneRouter({ otpService, authService,
+      UserAccount: getUserAccountModel(database.connection) }));
     const securityDelivery = recoveryDelivery ?? createRecoveryDelivery(config);
     mountRouter('/api/v1/account', createAccountSecurityRouter(createAccountSecurityService({
       UserAccount: getUserAccountModel(database.connection), AuthSession: getAuthSessionModel(database.connection),
@@ -217,7 +228,7 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     getDeletionFulfillmentModel(database.connection);
     getDeletionJobModel(database.connection);
     const deletionService = createAccountDeletionService({ UserAccount: getUserAccountModel(database.connection),
-      AccountDeletionRequest: getAccountDeletionRequestModel(database.connection) });
+      AccountDeletionRequest: getAccountDeletionRequestModel(database.connection), otpService });
     // Mounted after every model is registered (end of this block) when automation is enabled.
     const mountDeletion = (engine) => {
       mountRouter('/api/v1/auth', createAccountDeletionRouter(deletionService, authService, { automated: Boolean(engine) }));
@@ -226,16 +237,17 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     };
     const ownerRegistrationService = createOwnerRegistrationService({
       UserAccount: getUserAccountModel(database.connection), Gym: getGymModel(database.connection),
-      GymAccess: getGymAccessModel(database.connection),
+      GymAccess: getGymAccessModel(database.connection), otpService,
     });
     mountRouter('/api/v1/auth', createOwnerRegistrationRouter(ownerRegistrationService));
+    mountRouter('/api/v1/auth', createPhoneAuthRouter({ otpService, authService, registrationService: ownerRegistrationService }));
     const authorizationService = createAuthorizationService({
       GymAccess: getGymAccessModel(database.connection), Gym: getGymModel(database.connection),
 
     });
     const ownerProfileService = createOwnerProfileService({ OwnerProfile: getOwnerProfileModel(database.connection),
       UserAccount: getUserAccountModel(database.connection), Gym: getGymModel(database.connection),
-      authorizationService, storage: ownerPhotoStorage ?? createPhotoStorage(config, 'owner'), logger });
+      authorizationService, storage: ownerPhotoStorage ?? createPhotoStorage(config, 'owner'), logger, otpService });
     app.locals.ownerPhotoService = ownerProfileService.photos;
     mountRouter('/api/v1/gyms/:gymId/owner-profile', createOwnerProfileRouter(ownerProfileService, authService,
       createAuthorizationMiddleware(authorizationService)));
@@ -406,7 +418,7 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     if (deletionMode !== 'disabled') {
       const delivery = recoveryDelivery ?? createRecoveryDelivery(config);
       deletionEngine = createDeletionAutomation({ models: database.connection.models, authService, enabled: true,
-        notificationKey: config.accountDeletion.noticeKey,
+        notificationKey: config.accountDeletion.noticeKey, otpService,
         adapters: createDeletionAdapters({ models: database.connection.models, delivery,
           photoServices: [ownerProfileService.photos, memberPhotoService], logger,
           operatorEmail: deletionMode === 'operator' ? config.recovery.from : null }) });

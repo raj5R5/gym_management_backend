@@ -31,10 +31,11 @@ function createAccountSecurityService({ UserAccount, AuthSession, RefreshTokenRe
   return {
     async changePassword({ user, session }, { currentPassword, newPassword }) {
       const account = await UserAccount.findById(user._id).select('+passwordHash').lean();
+      if (account && !account.passwordHash) fail('PASSWORD_NOT_SET');
       if (!await verifyPassword(account?.passwordHash, currentPassword)) fail('CURRENT_PASSWORD_INCORRECT');
       if (await verifyPassword(account.passwordHash, newPassword)) fail('PASSWORD_UNCHANGED');
       const { ended } = await endOtherSessions(user._id, session._id, { passwordHash: await hash(newPassword) });
-      delivery?.sendChanged({ email: account.email }).catch(() => logger?.warn('Password-changed email not sent'));
+      if (account.email) delivery?.sendChanged({ email: account.email }).catch(() => logger?.warn('Password-changed email not sent'));
       return { changed: true, otherSessionsEnded: ended };
     },
     async sessions({ user, session }) {
@@ -50,6 +51,7 @@ function createAccountSecurityService({ UserAccount, AuthSession, RefreshTokenRe
     async sendVerification({ user }) {
       const account = await UserAccount.findById(user._id).lean();
       if (!account || account.status !== 'active') fail('INVALID_AUTHENTICATION');
+      if (!account.email) fail('EMAIL_NOT_SET');
       if (account.emailVerifiedAt) fail('EMAIL_ALREADY_VERIFIED');
       if (!delivery?.configured) fail('EMAIL_DELIVERY_UNAVAILABLE');
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -68,6 +70,7 @@ function createAccountSecurityService({ UserAccount, AuthSession, RefreshTokenRe
     async confirmVerification({ user }, { code }) {
       const account = await UserAccount.findById(user._id).lean();
       if (!account || account.status !== 'active') fail('INVALID_AUTHENTICATION');
+      if (!account.email) fail('EMAIL_NOT_SET');
       if (account.emailVerifiedAt) return { emailVerified: true };
       const pending = await EmailVerification.findOneAndUpdate({ _id: account._id, expiresAt: { $gt: now() },
         attempts: { $lt: MAX_CODE_ATTEMPTS } }, { $inc: { attempts: 1 } }, { returnDocument: 'after' }).lean();

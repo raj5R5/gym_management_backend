@@ -41,7 +41,7 @@ async function deletionOptions(models, userId) {
       .select('displayName email').sort({ _id: 1 }).lean();
     gyms.push({ gymId: String(grant.gymId), gymName: gym?.name ?? null, role: grant.role,
       choices: !owner || admins.length ? ['leave'] : accounts.length ? ['close', 'transfer'] : ['close'],
-      successors: accounts.map((a) => ({ userId: String(a._id), name: a.displayName || a.email,
+      successors: accounts.map((a) => ({ userId: String(a._id), name: a.displayName || a.email || a.phone || 'Owner',
         role: staff.find((g) => String(g.userId) === String(a._id)).role })) });
   }
   return gyms;

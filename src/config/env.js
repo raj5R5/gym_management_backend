@@ -44,6 +44,9 @@ const envSchema = z.object({
   ACCOUNT_DELETION_AUTOMATION: z.enum(['enabled', 'operator', 'disabled']).default('disabled'),
   // 32 random bytes as hex; encrypts the requester's email until the completion notice is sent.
   ACCOUNT_DELETION_NOTICE_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/).refine(strongSigningSecret).optional().or(z.literal('')),
+  // How sign-in codes are sent by SMS. test: no SMS, the code is always 123456 (never in production).
+  OTP_PROVIDER: z.enum(['blacksms', 'test', 'disabled']).default('disabled'),
+  BLACKSMS_API_KEY: z.string().min(8).max(512).optional().or(z.literal('')),
   API_BIND_HOST: z.string().refine((value) => Boolean(isIP(value))).optional(),
   TRUSTED_PROXIES: z.string().default('').transform((value) =>
     value.split(',').map((address) => address.trim()).filter(Boolean)
@@ -77,6 +80,12 @@ const envSchema = z.object({
       if (!env[key]) context.addIssue({ code: 'custom', path: [key], message: 'Required when account deletion automation is enabled' });
     }
   }
+  if (env.OTP_PROVIDER === 'blacksms' && !env.BLACKSMS_API_KEY) {
+    context.addIssue({ code: 'custom', path: ['BLACKSMS_API_KEY'], message: 'Required when OTP_PROVIDER is blacksms' });
+  }
+  if (env.OTP_PROVIDER === 'test' && ['production', 'staging'].includes(env.NODE_ENV)) {
+    context.addIssue({ code: 'custom', path: ['OTP_PROVIDER'], message: 'The test OTP provider is for development only' });
+  }
   if (env.ENABLE_BOOTSTRAP_ROUTES === 'true') {
     if (!['development', 'test'].includes(env.NODE_ENV)) {
       context.addIssue({ code: 'custom', path: ['ENABLE_BOOTSTRAP_ROUTES'], message: 'Bootstrap is local development/test only' });
@@ -103,6 +112,7 @@ function loadConfig(environment = process.env) {
     accountDeletion: Object.freeze({ mode: result.data.ACCOUNT_DELETION_AUTOMATION,
       automated: result.data.ACCOUNT_DELETION_AUTOMATION === 'enabled',
       noticeKey: result.data.ACCOUNT_DELETION_NOTICE_KEY ? Buffer.from(result.data.ACCOUNT_DELETION_NOTICE_KEY, 'hex') : null }),
+    otp: Object.freeze({ provider: result.data.OTP_PROVIDER, blackSmsApiKey: result.data.BLACKSMS_API_KEY || undefined }),
     cloudinary: Object.freeze({ cloudName: result.data.CLOUDINARY_CLOUD_NAME,
       apiKey: result.data.CLOUDINARY_API_KEY, apiSecret: result.data.CLOUDINARY_API_SECRET }),
     jwtAccessSecret: result.data.JWT_ACCESS_SECRET,

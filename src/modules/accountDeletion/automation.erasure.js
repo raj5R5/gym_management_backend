@@ -33,7 +33,7 @@ async function eraseScope(models, scope, actions, session, now) {
       if (!promoted.matchedCount) fail('DELETION_SCOPE_CHANGED');
     }
     const unset = {};
-    if (gym.contact?.email?.toLowerCase() === scope.user.email.toLowerCase()) unset['contact.email'] = '';
+    if (scope.user.email && gym.contact?.email?.toLowerCase() === scope.user.email.toLowerCase()) unset['contact.email'] = '';
     if (gym.contact?.phone && ownProfiles.some((p) => p.phone === gym.contact.phone)) unset['contact.phone'] = '';
     if (Object.keys(unset).length) await models.Gym.updateOne({ _id: gym._id }, { $unset: unset }, { session });
     await models.OwnerPhotoOperation.deleteMany({ memberId: { $in: ownProfiles.map((p) => p._id) } }, { session });

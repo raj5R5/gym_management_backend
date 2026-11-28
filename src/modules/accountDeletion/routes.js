@@ -6,7 +6,8 @@ const { authLimiter } = require('../auth/auth.routes');
 
 const acknowledgement = z.literal('REQUEST_ACCOUNT_DELETION');
 const password = z.string().min(1).max(128);
-const body = z.strictObject({ currentPassword: password, acknowledgement });
+const { appCredential, exactlyOne } = require('./credential');
+const body = z.strictObject({ ...appCredential, acknowledgement }).refine(exactlyOne, 'Send a password or a code');
 const webBody = z.strictObject({ email: z.string().trim().pipe(z.email().max(254)), currentPassword: password, acknowledgement });
 const emptyQuery = z.strictObject({});
 function noStore(_req, res, next) { res.setHeader('Cache-Control', 'no-store'); next(); }
@@ -46,7 +47,8 @@ function createAccountDeletionRouter(service, authService, { automated = false }
   router.post('/account-deletion-request', authenticate(authService), authLimiter(5), validate({ body }), async (req, res) => {
     // With automation on, a request nobody processes would be a misleading receipt.
     if (automated) { const error = new Error('Use the updated deletion flow.'); error.code = 'ACCOUNT_DELETION_UPDATE_REQUIRED'; throw error; }
-    const request = await service.request(req.auth, req.validated.body.currentPassword);
+    const { currentPassword, otpCode } = req.validated.body;
+    const request = await service.request(req.auth, { currentPassword, otpCode });
     res.status(202).json({ success: true, data: { request }, meta: { requestId: req.id } });
   });
   return router;

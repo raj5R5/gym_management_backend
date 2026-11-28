@@ -21,9 +21,11 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
     const gyms = await Gym.find({ _id: { $in: grants.map((grant) => grant.gymId) }, status: 'active' })
       .select('_id').lean();
     const active = new Set(gyms.map((gym) => String(gym._id)));
+    const hasPassword = Boolean(await UserAccount.exists({ _id: user._id, passwordHash: { $exists: true } }));
     return {
-      user: { id: String(user._id), email: user.email, displayName: user.displayName, status: user.status,
-        emailVerified: Boolean(user.emailVerifiedAt) },
+      user: { id: String(user._id), email: user.email ?? null, displayName: user.displayName, status: user.status,
+        emailVerified: Boolean(user.email && user.emailVerifiedAt),
+        phone: user.phoneVerifiedAt ? user.phone : null, phoneVerified: Boolean(user.phoneVerifiedAt), hasPassword },
       gymAccess: grants.filter((grant) => active.has(String(grant.gymId))).map((grant) => ({
         id: String(grant._id), gymId: String(grant.gymId), role: grant.role, status: grant.status,
       })),
@@ -33,6 +35,21 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
     return { accessToken: issueAccessToken(userId, session._id, config), refreshToken: raw,
       clientType: session.clientType, refreshExpiresAt: expiresAt,
       expiresIn: config.accessTokenTtl, tokenType: 'Bearer' };
+  }
+  async function startSession(user, client, audit) {
+    const now = new Date();
+    const raw = freshRefreshToken();
+    const expiresAt = new Date(now.getTime() + config.sessionTtl * 1000);
+    const idleExpiresAt = new Date(Math.min(expiresAt.getTime(), now.getTime() + config.refreshTokenTtl * 1000));
+    const session = await AuthSession.create({ userId: user._id, clientType: client, credentialVersion: user.credentialVersion ?? 0,
+      currentTokenHash: digestToken(raw), expiresAt, idleExpiresAt, lastUsedAt: now });
+    try {
+      await RefreshTokenRecord.create({ sessionId: session._id, tokenHash: digestToken(raw),
+        expiresAt: idleExpiresAt, purgeAt: expiresAt });
+      const result = { ...await identity(user), ...credentials(user._id, session, raw, idleExpiresAt) };
+      securityEvent('auth.login', 'success', audit, { userId: user._id, sessionId: session._id });
+      return result;
+    } catch (error) { await revoke(session._id, audit, 'operation_failed'); throw error; }
   }
   return {
     async provision(userId, password) {
@@ -54,20 +71,19 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
         throw denied('INVALID_CREDENTIALS');
       }
       await loginThrottle?.succeeded(email);
-      const now = new Date();
-      const raw = freshRefreshToken();
-      const expiresAt = new Date(now.getTime() + config.sessionTtl * 1000);
-      const idleExpiresAt = new Date(Math.min(expiresAt.getTime(), now.getTime() + config.refreshTokenTtl * 1000));
-      const session = await AuthSession.create({ userId: user._id, clientType: client, credentialVersion: user.credentialVersion ?? 0,
-        currentTokenHash: digestToken(raw), expiresAt, idleExpiresAt, lastUsedAt: now });
-      try {
-        await RefreshTokenRecord.create({ sessionId: session._id, tokenHash: digestToken(raw),
-          expiresAt: idleExpiresAt, purgeAt: expiresAt });
-        const result = { ...await identity(user), ...credentials(user._id, session, raw, idleExpiresAt) };
-        securityEvent('auth.login', 'success', audit, { userId: user._id, sessionId: session._id });
-        return result;
-      } catch (error) { await revoke(session._id, audit, 'operation_failed'); throw error; }
+      return startSession(user, client, audit);
     },
+    /** Signs in the account with this verified phone; null when there is none. */
+    async signInVerifiedPhone(phoneKey, client, audit) {
+      const user = await UserAccount.findOne({ phoneKey, phoneVerifiedAt: { $exists: true } }).lean();
+      if (!user) return null;
+      if (user.status !== 'active') {
+        securityEvent('auth.login', 'failure', audit, { reason: 'inactive' });
+        throw denied('INVALID_CREDENTIALS');
+      }
+      return startSession(user, client, audit);
+    },
+    startSession,
     async refresh(raw, clientType, audit) {
       const now = new Date();
       const hash = digestToken(raw);

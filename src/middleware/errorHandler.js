@@ -105,6 +105,16 @@ const publicErrors = {
   EMAIL_ALREADY_VERIFIED: [409, 'Your email is already verified.'],
   INVALID_VERIFICATION_CODE: [400, 'That code is not correct or has expired. Request a new code.'],
   EMAIL_DELIVERY_UNAVAILABLE: [503, 'Email could not be sent right now. Try again later.'],
+  OTP_DELIVERY_UNAVAILABLE: [503, 'The code could not be sent right now. Try again later.'],
+  OTP_RESEND_TOO_SOON: [429, 'Wait a moment before asking for another code.'],
+  OTP_LIMIT_REACHED: [429, 'Too many codes for this number. Try again later.'],
+  INVALID_OTP: [400, 'That code is not correct or has expired.'],
+  SIGNUP_TICKET_INVALID: [400, 'Verify your phone number again to continue.'],
+  PHONE_ALREADY_REGISTERED: [409, 'This phone number is already used by another account.'],
+  PHONE_NOT_VERIFIED: [409, 'Add and verify a phone number first.'],
+  EMAIL_NOT_SET: [409, 'Add an email address first.'],
+  PASSWORD_NOT_SET: [409, 'This account signs in with a phone code and has no password.'],
+  ACCOUNT_NEEDS_SIGN_IN_METHOD: [409, 'Keep an email or a verified phone so you can sign in.'],
 };
 
 function errorHandler(error, req, res, next) {
@@ -149,7 +159,7 @@ function errorHandler(error, req, res, next) {
 
   // Only allow-listed codes carry structured, non-sensitive details for the client.
   const details = ['MEMBERSHIP_NOT_ACTIVE', 'FREEZE_NOT_ALLOWED', 'DISCOUNT_EXCEEDS_BALANCE', 'DUPLICATE_LEAD',
-    'DUPLICATE_MEMBER_PHONE'].includes(code)
+    'DUPLICATE_MEMBER_PHONE', 'OTP_RESEND_TOO_SOON', 'OTP_LIMIT_REACHED'].includes(code)
     && error.details
     ? { details: error.details } : {};
   return res.status(status).json({

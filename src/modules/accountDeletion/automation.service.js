@@ -6,6 +6,7 @@ const { objectId } = require('../gyms/gym.validation');
 const { digestToken } = require('../auth/tokens');
 const { verifyPassword } = require('../auth/password');
 const { normalizeEmail } = require('../userAccounts/userAccount.validation');
+const { credentialMatches } = require('./credential');
 const { getDeletionJobModel } = require('./automation.model');
 const { parseChoices, inspectScope, deletionOptions, fail } = require('./automation.scope');
 const { eraseScope, purgeGym } = require('./automation.erasure');
@@ -18,7 +19,7 @@ const evidence = /^[A-Za-z0-9][A-Za-z0-9._:/-]{2,159}$/;
 const blockedReasons = ['DELETION_SCOPE_CHANGED', 'DELETION_OWNERSHIP_HANDOFF_REQUIRED', 'DELETION_OTHER_OWNERS_PRESENT',
   'DELETION_SCOPE_INVALID', 'DELETION_EXISTING_REVIEW_REQUIRED', 'INVALID_AUTHENTICATION'];
 function createDeletionAutomation({ models, authService, enabled = false,
-  notificationKey, adapters = {}, now = () => new Date() }) {
+  notificationKey, adapters = {}, now = () => new Date(), otpService }) {
   if (!enabled) fail('DELETION_AUTOMATION_DISABLED');
   if (!Buffer.isBuffer(notificationKey) || notificationKey.length !== 32) fail('DELETION_KEY_REQUIRED');
   if (['externalStatus', 'notify', 'escalate', 'cleanupPhotos'].some((name) => typeof adapters[name] !== 'function')) fail('DELETION_ADAPTERS_REQUIRED');
@@ -43,10 +44,10 @@ function createDeletionAutomation({ models, authService, enabled = false,
     return typeof password === 'string' && password.length <= 128 && await verifyPassword(user?.passwordHash, password);
   }
   // App path: a live session plus the current password.
-  async function identity(accessToken, password) {
+  async function identity(accessToken, credential) {
     const auth = await authService.authenticate(accessToken);
     const user = await models.UserAccount.findById(auth.user._id).select('+passwordHash').lean();
-    if (!await passwordMatches(user, password)) fail('DELETION_PASSWORD_INVALID');
+    if (!await credentialMatches(user, credential, otpService)) fail('DELETION_PASSWORD_INVALID');
     return { ...auth, verifiedVersion: user.credentialVersion ?? 0 };
   }
   // Web path: no app session. Same generic error for unknown accounts and wrong passwords.
@@ -84,7 +85,7 @@ function createDeletionAutomation({ models, authService, enabled = false,
       const job = await Job.findOneAndUpdate({ userId: auth.user._id }, { $set: { actions, state: 'preview',
         scopeDigest: scope.digest, policyVersion, credentialVersion: scope.user.credentialVersion ?? 0,
         confirmationDigest: digestToken(token), confirmationExpiresAt: expiresAt,
-        statusDigest: digestToken(statusToken), notificationCiphertext: encrypt(scope.user.email),
+        statusDigest: digestToken(statusToken), notificationCiphertext: scope.user.email ? encrypt(scope.user.email) : undefined,
         nextAttemptAt: now(), attempts: 0, alertPending: false, events: [{ state: 'preview', at: now() }] },
       $unset: { lastReason: '', leaseId: '', leaseUntil: '', confirmedAt: '' } },
       { upsert: true, returnDocument: 'after', runValidators: true, session }).lean();
@@ -162,7 +163,7 @@ function createDeletionAutomation({ models, authService, enabled = false,
         const job = await Job.findOneAndUpdate({ userId: request.userId }, { $set: { actions, state: 'queued',
           scopeDigest: scope.digest, policyVersion: 'operator-reviewed-v1', credentialVersion: scope.user.credentialVersion ?? 0,
           confirmationDigest: digestToken(randomBytes(32).toString('base64url')), confirmationExpiresAt: now(), confirmedAt: now(),
-          statusDigest: digestToken(randomBytes(32).toString('base64url')), notificationCiphertext: encrypt(scope.user.email),
+          statusDigest: digestToken(randomBytes(32).toString('base64url')), notificationCiphertext: scope.user.email ? encrypt(scope.user.email) : undefined,
           nextAttemptAt: now(), attempts: 0, alertPending: false, events: [{ state: 'queued', at: now() }] },
         $unset: { lastReason: '', leaseId: '', leaseUntil: '' } },
         { upsert: true, returnDocument: 'after', runValidators: true, session }).lean();
@@ -265,9 +266,11 @@ function createDeletionAutomation({ models, authService, enabled = false,
         } else {
           // Quote the request reference the requester was given at intake, when one exists.
           const intake = await models.AccountDeletionRequest.findOne({ userId: job.userId }).select('_id').lean();
-          const notice = await adapters.notify({ email: decrypt(job.notificationCiphertext), jobId: String(job._id),
-            reference: String(intake?._id ?? job._id),
-            idempotencyKey: `deletion-completed:${job._id}`, kind: 'deletion_completed', closedGyms: job.closedGymIds.length });
+          // An account that signed in by phone may have no email to tell.
+          const notice = !job.notificationCiphertext ? { evidenceRef: 'no-email-on-account' }
+            : await adapters.notify({ email: decrypt(job.notificationCiphertext), jobId: String(job._id),
+              reference: String(intake?._id ?? job._id),
+              idempotencyKey: `deletion-completed:${job._id}`, kind: 'deletion_completed', closedGyms: job.closedGymIds.length });
           if (!evidence.test(notice?.evidenceRef ?? '')) fail('DELETION_NOTIFICATION_PENDING');
           await transaction(async (session) => {
             const updated = await Job.updateOne({ _id: job._id, leaseId, state: 'notifying' },
