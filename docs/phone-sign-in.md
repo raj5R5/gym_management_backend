@@ -64,8 +64,12 @@ Accounts without a password:
 
 `OTP_PROVIDER` chooses how codes are sent:
 
-- `blacksms`: BLACKSMS makes and checks the code (`/getotp`, `/validateotp`),
-  so no DLT template is needed. Needs `BLACKSMS_API_KEY`, sent as a header only.
+- `blacksms`: this server makes a random 6-digit code, stores only a digest
+  bound to the number, and BLACKSMS delivers it (`POST /sms`). Needs
+  `BLACKSMS_API_KEY` (sent as a header only) and `BLACKSMS_SENDER_ID`; without
+  the sender ID codes are not sent and the log says so. BLACKSMS's own
+  `/getotp` returned HTTP 502 for real numbers and is not used. Refusals are
+  logged with BLACKSMS's reason, digits removed.
 - `test`: no SMS; the code is always `123456`. Refused in production and staging.
 - `disabled` (default): phone sign-in answers `OTP_DELIVERY_UNAVAILABLE`.
 

@@ -47,6 +47,8 @@ const envSchema = z.object({
   // How sign-in codes are sent by SMS. test: no SMS, the code is always 123456 (never in production).
   OTP_PROVIDER: z.enum(['blacksms', 'test', 'disabled']).default('disabled'),
   BLACKSMS_API_KEY: z.string().min(8).max(512).optional().or(z.literal('')),
+  // The approved sender ID BLACKSMS sends codes from. Without it codes are not sent.
+  BLACKSMS_SENDER_ID: z.string().regex(/^[A-Za-z0-9]{1,20}$/).optional().or(z.literal('')),
   API_BIND_HOST: z.string().refine((value) => Boolean(isIP(value))).optional(),
   TRUSTED_PROXIES: z.string().default('').transform((value) =>
     value.split(',').map((address) => address.trim()).filter(Boolean)
@@ -112,7 +114,8 @@ function loadConfig(environment = process.env) {
     accountDeletion: Object.freeze({ mode: result.data.ACCOUNT_DELETION_AUTOMATION,
       automated: result.data.ACCOUNT_DELETION_AUTOMATION === 'enabled',
       noticeKey: result.data.ACCOUNT_DELETION_NOTICE_KEY ? Buffer.from(result.data.ACCOUNT_DELETION_NOTICE_KEY, 'hex') : null }),
-    otp: Object.freeze({ provider: result.data.OTP_PROVIDER, blackSmsApiKey: result.data.BLACKSMS_API_KEY || undefined }),
+    otp: Object.freeze({ provider: result.data.OTP_PROVIDER, blackSmsApiKey: result.data.BLACKSMS_API_KEY || undefined,
+      blackSmsSenderId: result.data.BLACKSMS_SENDER_ID || undefined }),
     cloudinary: Object.freeze({ cloudName: result.data.CLOUDINARY_CLOUD_NAME,
       apiKey: result.data.CLOUDINARY_API_KEY, apiSecret: result.data.CLOUDINARY_API_SECRET }),
     jwtAccessSecret: result.data.JWT_ACCESS_SECRET,

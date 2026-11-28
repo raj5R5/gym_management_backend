@@ -196,26 +196,39 @@ test('a phone-only owner adds an email with a phone code; an email-only owner ca
   assert.equal(removed.body.error.code, 'ACCOUNT_NEEDS_SIGN_IN_METHOD');
 });
 
-test('BLACKSMS sends the key as a header only and reads SUCCESS and FAILED', async () => {
-  const calls = [];
-  const answers = { '/getotp': { status: 'SUCCESS' }, '/validateotp': { status: 'FAILED' } };
+test('BLACKSMS delivers a code made here; the key stays in a header and the code is checked here', async () => {
+  const calls = []; const warnings = [];
+  let answer = { status: 1, message: 'OTP sent successfully via SMS' };
   const fetchImpl = async (url, options) => {
     calls.push({ url, options });
-    return { ok: true, status: 200, json: async () => answers[new URL(url).pathname] };
+    return { ok: answer.status === 1, status: answer.status === 1 ? 200 : 400, json: async () => answer };
   };
-  const sms = createBlackSmsProvider({ apiKey: 'test-key-123', fetchImpl });
-  await sms.send('9876543210');
-  assert.equal(await sms.verify('9876543210', '123456'), false);
-  answers['/validateotp'] = { status: 'SUCCESS' };
-  assert.equal(await sms.verify('9876543210', '123456'), true);
-  for (const call of calls) {
-    assert.doesNotMatch(call.url, /test-key-123/);
-    assert.equal(call.options.headers.Authorization, 'Bearer test-key-123');
-  }
-  assert.deepEqual(JSON.parse(calls[0].options.body), { mobileno: '9876543210' });
-  answers['/getotp'] = { status: 'FAILED', remarks: 'Invalid mobile number.' };
+  const logger = { warn: (...args) => warnings.push(JSON.stringify(args)) };
+  const sms = createBlackSmsProvider({ apiKey: 'test-key-123', senderId: '716', fetchImpl, logger, makeCode: () => '482913' });
+  const record = await sms.send('9876543210');
+  assert.equal(calls[0].url, 'https://blacksms.in/sms');
+  assert.doesNotMatch(calls[0].url, /test-key-123|482913/);
+  assert.equal(calls[0].options.headers.Authorization, 'test-key-123');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { sender_id: '716', variables_values: '482913', numbers: '9876543210' });
+  // Only a digest of the code is kept, bound to the number.
+  assert.doesNotMatch(JSON.stringify(record), /482913/);
+  assert.equal(await sms.verify('9876543210', '482913', record), true);
+  assert.equal(await sms.verify('9876543210', '482914', record), false);
+  assert.equal(await sms.verify('9123456780', '482913', record), false);
+  assert.equal(await sms.verify('9876543210', '482913', {}), false);
+
+  answer = { status: 0, message: 'Invalid sender ID for 9876543210' };
   await assert.rejects(sms.send('9876543210'), { code: 'OTP_DELIVERY_UNAVAILABLE' });
-  const down = createBlackSmsProvider({ apiKey: 'k-12345678', fetchImpl: async () => { throw new Error('ECONNRESET https://x?key'); } });
+  assert.match(warnings.at(-1), /Invalid sender ID/);
+  assert.doesNotMatch(warnings.join(), /9876543210|482913|test-key-123/);
+
+  const noSender = createBlackSmsProvider({ apiKey: 'k-12345678', fetchImpl, logger });
+  await assert.rejects(noSender.send('9876543210'), { code: 'OTP_DELIVERY_UNAVAILABLE' });
+  const gatewayError = createBlackSmsProvider({ apiKey: 'k-12345678', senderId: '716', logger,
+    fetchImpl: async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError('error code: 502'); } }) });
+  await assert.rejects(gatewayError.send('9876543210'), { code: 'OTP_DELIVERY_UNAVAILABLE' });
+  const down = createBlackSmsProvider({ apiKey: 'k-12345678', senderId: '716',
+    fetchImpl: async () => { throw new Error('ECONNRESET https://x?key'); } });
   await assert.rejects(down.send('9876543210'), { code: 'OTP_DELIVERY_UNAVAILABLE' });
 });
 
@@ -229,7 +242,9 @@ test('settings: BLACKSMS needs a key and the test provider is refused in product
   const base = { ...testAuthEnv, MONGO_URI: isolated.uri };
   assert.throws(() => loadConfig({ ...base, OTP_PROVIDER: 'blacksms' }), /BLACKSMS_API_KEY/);
   assert.throws(() => loadConfig({ ...base, NODE_ENV: 'production', OTP_PROVIDER: 'test' }), /OTP_PROVIDER/);
-  assert.equal(loadConfig({ ...base, OTP_PROVIDER: 'blacksms', BLACKSMS_API_KEY: 'abcdefgh12' }).otp.provider, 'blacksms');
+  const otp = loadConfig({ ...base, OTP_PROVIDER: 'blacksms', BLACKSMS_API_KEY: 'abcdefgh12', BLACKSMS_SENDER_ID: '716' }).otp;
+  assert.equal(otp.provider, 'blacksms'); assert.equal(otp.blackSmsSenderId, '716');
+  assert.throws(() => loadConfig({ ...base, BLACKSMS_SENDER_ID: 'bad id!' }), /BLACKSMS_SENDER_ID/);
 });
 
 test('the identity migration swaps the old full email index for one that allows phone-only accounts', async () => {
