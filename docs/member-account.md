@@ -93,8 +93,8 @@ The member submits:
 ```
 
 The endpoint needs no admin authentication. Strict body/token validation and the
-existing password policy apply: 15–128 characters and existing predictable-password
-rejection. Existing Argon2id hashing parameters/tools are reused. The original
+existing password policy apply: 1–128 characters and no strength
+rules. Existing Argon2id hashing parameters/tools are reused. The original
 passphrase is preserved. Activation is protected by the existing auth limiter,
 20 attempts per client IP per 15 minutes, plus the general API limiter.
 

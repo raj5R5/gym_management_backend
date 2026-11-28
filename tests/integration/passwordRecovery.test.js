@@ -122,9 +122,9 @@ test('per-address abuse limits apply equally to known and unknown normalized add
     assert.equal((await request(app).post(`${base}/request`).send({ email })).status, 429);
   }
 });
-test('strict bodies and password policy reject extra identity fields, short passwords and malformed codes', async () => {
+test('strict bodies and password policy reject extra identity fields, empty passwords and malformed codes', async () => {
   assert.equal((await request(app).post(`${base}/request`).send({ email: user.email, userId: String(user._id) })).status, 400);
-  assert.equal((await request(app).post(`${base}/complete`).send({ token: randomBytes(32).toString('base64url'), newPassword: 'short' })).status, 400);
+  assert.equal((await request(app).post(`${base}/complete`).send({ token: randomBytes(32).toString('base64url'), newPassword: '' })).status, 400);
   assert.equal((await request(app).post(`${base}/complete`).send({ token: '../secret', newPassword: nextPassword })).status, 400);
 });
 test('SMTP failure invalidates an undelivered proof without changing generic acceptance or logging secrets', async () => {

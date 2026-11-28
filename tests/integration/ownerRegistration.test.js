@@ -87,9 +87,7 @@ test('ordinary login works immediately; authenticated admin is scoped only to th
 
 for (const overrides of [
   { ownerFullName: '' }, { ownerFullName: 'x'.repeat(121) }, { email: 'invalid' }, { email: undefined },
-  { password: undefined }, { password: 'short' }, { password: 'x'.repeat(129) },
-  { password: 'correcthorsebatterystaple' }, { password: 'password1234567890' }, { password: 'abcd'.repeat(8) },
-  { password: ' '.repeat(20) }, { gymName: 'A' }, { gymName: 'x'.repeat(121) }, { gymName: undefined },
+  { password: undefined }, { password: '' }, { password: 'x'.repeat(129) }, { gymName: 'A' }, { gymName: 'x'.repeat(121) }, { gymName: undefined },
   { gymContactPhone: '' }, { gymContactPhone: '<invalid>' },
 ]) {
   test('invalid registration fields/password are rejected before any identity writes', async () => {

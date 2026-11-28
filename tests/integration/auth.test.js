@@ -276,10 +276,10 @@ test('browser callers cannot request native refresh delivery and credentials are
     401, 'INVALID_AUTHENTICATION');
 });
 
-test('provisioning is explicit, local-only, unavailable in staging/production, and requires strong length', async () => {
+test('provisioning is explicit, local-only, unavailable in staging/production, and requires a password', async () => {
   const created = await request(app).post('/api/v1/user-accounts').send({ email: 'provision@example.com', status: 'active' });
   const path = `/api/v1/user-accounts/${created.body.data.id}/password`;
-  error(await request(app).post(path).send({ password: 'short' }), 400, 'VALIDATION_ERROR');
+  error(await request(app).post(path).send({ password: '' }), 400, 'VALIDATION_ERROR');
   for (const [nodeEnv, enabled] of [['test', false], ['development', false], ['production', true], ['staging', true]]) {
     const disabled = createApp({ config: { ...config, nodeEnv, enableBootstrapRoutes: enabled }, database });
     error(await request(disabled).post(path).send({ password }), 404, 'NOT_FOUND');
@@ -424,12 +424,16 @@ test('bootstrap startup binds a separate listener to loopback and closes both li
   assert.equal(lifecycle.bootstrapServer.listening, false);
 });
 
-test('password policy rejects blank/common/predictable values and preserves a passphrase', async () => {
+test('password policy only requires 1-128 characters and preserves the password exactly', async () => {
   const created = await request(app).post('/api/v1/user-accounts').send({ email: 'policy@example.com', status: 'active' });
   const path = `/api/v1/user-accounts/${created.body.data.id}/password`;
-  for (const value of [' '.repeat(20), 'a'.repeat(20), 'password123456789', 'P@ssw0rd123456789', 'qwerty1234567890',
-    'correct horse battery staple', 'too short', 'x'.repeat(129)]) {
+  for (const value of ['', 'x'.repeat(129)]) {
     error(await request(app).post(path).send({ password: value }), 400, 'VALIDATION_ERROR');
+  }
+  // Short and common passwords are the owner's choice.
+  for (const [index, value] of ['1', '1234', 'password', 'x'.repeat(128)].entries()) {
+    const other = await request(app).post('/api/v1/user-accounts').send({ email: `policy${index}@example.com`, status: 'active' });
+    assert.equal((await request(app).post(`/api/v1/user-accounts/${other.body.data.id}/password`).send({ password: value })).status, 200);
   }
   const passphrase = '  violet rivers orbit distant moons!  ';
   assert.equal((await request(app).post(path).send({ password: passphrase })).status, 200);

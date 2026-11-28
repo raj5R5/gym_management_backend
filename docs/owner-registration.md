@@ -12,7 +12,7 @@
 }
 ```
 
-The password above is a placeholder, not a recommended password. Use the existing 15–128-character password policy: predictable/common passwords and short repeating patterns are rejected. The original password is preserved for hashing; never put a real password in documentation or diagnostics.
+The password above is a placeholder, not a recommended password. Any password of 1–128 characters is accepted; there are no strength rules. The original password is preserved for hashing; never put a real password in documentation or diagnostics.
 
 Strict input: ownerFullName is trimmed, 1–120 characters; email follows the existing validated 254-character maximum and normalized-email uniqueness; gymName is trimmed, 2–120 characters. Gym-name uniqueness uses the existing NFKC/whitespace/case-normalized nameKey. Optional gymContactPhone follows the existing Gym contact phone policy (7–25 characters; allowed phone characters and at least seven digits); omit it when blank. All other fields, including confirmPassword, roles, IDs, status and ownership claims, are rejected.
 

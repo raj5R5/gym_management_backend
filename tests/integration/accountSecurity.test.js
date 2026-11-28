@@ -10,7 +10,7 @@ const { createLogger } = require('../../src/config/logger');
 const { createApp } = require('../../src/app');
 const { initializePasswords, hashPassword } = require('../../src/modules/auth/password');
 
-let isolated, database, config, models, app, owner, passwordHash, sent;
+let isolated, database, config, models, app, passwordHash, sent;
 const password = randomBytes(24).toString('base64url');
 const newPassword = randomBytes(24).toString('base64url');
 const delivery = { configured: true,
@@ -32,7 +32,7 @@ after(async () => {
 beforeEach(async () => {
   await Promise.all(Object.values(models).map((model) => model.deleteMany({})));
   sent = []; app = createApp({ config, database, recoveryDelivery: delivery });
-  owner = await models.UserAccount.create({ email: 'Owner@Example.com', passwordHash, status: 'active' });
+  await models.UserAccount.create({ email: 'Owner@Example.com', passwordHash, status: 'active' });
 });
 
 const login = (pass = password, email = 'owner@example.com') =>
@@ -64,7 +64,7 @@ test('changing the password needs the current one and signs out other devices', 
   assert.equal(response.body.error.code, 'CURRENT_PASSWORD_INCORRECT');
   response = await call('post', '/password', phone.accessToken, { currentPassword: password, newPassword: password });
   assert.equal(response.body.error.code, 'PASSWORD_UNCHANGED');
-  response = await call('post', '/password', phone.accessToken, { currentPassword: password, newPassword: 'short' });
+  response = await call('post', '/password', phone.accessToken, { currentPassword: password, newPassword: '' });
   assert.equal(response.status, 400);
   response = await call('post', '/password', phone.accessToken, { currentPassword: password, newPassword });
   assert.equal(response.status, 200, JSON.stringify(response.body));

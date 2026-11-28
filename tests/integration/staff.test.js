@@ -89,8 +89,8 @@ test('inactive gym denies creation', async () => {
   const token = await login(); await models.Gym.updateOne({ _id: gymA._id }, { status: 'inactive' });
   error(await send('post', path(), token, input()), 403, 'FORBIDDEN');
 });
-for (const [name, overrides] of [['invalid email', { email: 'bad' }], ['weak password', { password: 'welcome1234567890!' }],
-  ['short password', { password: 'short' }], ['oversized password', { password: 'x'.repeat(129) }], ['empty name', { displayName: ' ' }],
+for (const [name, overrides] of [['invalid email', { email: 'bad' }],
+  ['empty password', { password: '' }], ['oversized password', { password: 'x'.repeat(129) }], ['empty name', { displayName: ' ' }],
   ['oversized name', { displayName: 'x'.repeat(121) }], ['member role', { role: 'member' }], ['unknown role', { role: 'owner' }]])
   test(`create rejects ${name}`, async () => { error(await send('post', path(), await login(), input(overrides)), 400, 'VALIDATION_ERROR'); });
 test('create rejects every protected field and query operators', async () => {

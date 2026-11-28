@@ -38,7 +38,7 @@ mounted by a bootstrap application; bootstrap enablement grants no staff power.
 ```
 
 All four fields are required. Role is admin or trainer. The existing password
-validator (15–128 characters and predictable-password checks) and Argon2id hashing
+validator (1–128 characters, no strength rules) and Argon2id hashing
 service are reused unchanged. Email uses existing trim/lowercase identity rules;
 dots and plus-tags are preserved. The server derives gym scope from authorized
 route context and creates active account/access status, never trusting body gymId,
