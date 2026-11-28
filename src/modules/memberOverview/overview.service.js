@@ -115,11 +115,30 @@ function createMemberOverviewService({ Gym, MemberProfile, MemberSubscription, P
       return { today: calendar.label, days: parsed.data.days, data };
     },
     async list(auth, authorization, query) {
+    const parsed = overviewQuery.safeParse(query); if (!parsed.success) fail('VALIDATION_ERROR');
+    const { page, limit, filter, search } = parsed.data;
+    const { calendar, rows } = await this.allRows(auth, authorization);
+    const counts = { all: rows.length, active: 0, expiring: 0, dues: 0, expired: 0, none: 0, inactive: 0 };
+    let duesTotalPaise = 0;
+    for (const row of rows) {
+      for (const key of ['active', 'expiring', 'dues', 'expired', 'none', 'inactive']) if (matches(row, key)) counts[key] += 1;
+      duesTotalPaise += row.balancePaise;
+    }
+    if (!Number.isSafeInteger(duesTotalPaise)) fail('INVALID_FINANCIAL_STATE');
+
+    const needle = search?.toLowerCase();
+    const selected = rows.filter((row) => matches(row, filter) && (!needle
+      || [row.member.memberCode, row.member.firstName, row.member.lastName, `${row.member.firstName} ${row.member.lastName}`, row.member.phone]
+        .some((value) => value?.toLowerCase().includes(needle))))
+      .sort(sorters[filter] ?? byName);
+    return { calendar: { timezone: calendar.timezone, today: calendar.label }, counts, duesTotalPaise, filter,
+      data: selected.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: selected.length } };
+    },
+    /** Every member of the gym, classified for the gym-local today. */
+    async allRows(auth, authorization) {
     authorizationService.requireRoles(auth, authorization, ['admin'], authorization?.gymId);
     const current = await authorizationService.requireGymAccess(auth, authorization.gymId);
     authorizationService.requireRoles(auth, current, ['admin'], authorization.gymId);
-    const parsed = overviewQuery.safeParse(query); if (!parsed.success) fail('VALIDATION_ERROR');
-    const { page, limit, filter, search } = parsed.data;
     const gymId = new Types.ObjectId(current.gymId);
     const calendar = await gymCalendar(Gym, gymId);
 
@@ -156,22 +175,8 @@ function createMemberOverviewService({ Gym, MemberProfile, MemberSubscription, P
       if (row.membership) row.membership.frozenUntil = frozen.get(row.membership.subscriptionId) ?? null;
       return row;
     });
-    const counts = { all: rows.length, active: 0, expiring: 0, dues: 0, expired: 0, none: 0, inactive: 0 };
-    let duesTotalPaise = 0;
-    for (const row of rows) {
-      for (const key of ['active', 'expiring', 'dues', 'expired', 'none', 'inactive']) if (matches(row, key)) counts[key] += 1;
-      duesTotalPaise += row.balancePaise;
-    }
-    if (!Number.isSafeInteger(duesTotalPaise)) fail('INVALID_FINANCIAL_STATE');
-
-    const needle = search?.toLowerCase();
-    const selected = rows.filter((row) => matches(row, filter) && (!needle
-      || [row.member.memberCode, row.member.firstName, row.member.lastName, `${row.member.firstName} ${row.member.lastName}`, row.member.phone]
-        .some((value) => value?.toLowerCase().includes(needle))))
-      .sort(sorters[filter] ?? byName);
-    return { calendar: { timezone: calendar.timezone, today: calendar.label }, counts, duesTotalPaise, filter,
-      data: selected.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: selected.length } };
+    return { calendar, rows };
     },
   };
 }
-module.exports = { createMemberOverviewService, classify, nextBirthday, EXPIRING_DAYS, INACTIVE_DAYS };
+module.exports = { createMemberOverviewService, classify, nextBirthday, matches, EXPIRING_DAYS, INACTIVE_DAYS };

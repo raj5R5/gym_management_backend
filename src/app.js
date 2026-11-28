@@ -34,6 +34,9 @@ const { createGymSettingsService } = require('./modules/gymSettings/settings.ser
 const { createGymSettingsRouter } = require('./modules/gymSettings/settings.routes');
 const { createMemberOverviewService } = require('./modules/memberOverview/overview.service');
 const { createMemberOverviewRouter } = require('./modules/memberOverview/overview.routes');
+const { createNotificationService } = require('./modules/notifications/notification.service');
+const { createNotificationRouter } = require('./modules/notifications/notification.routes');
+const { getNotificationSeenModel } = require('./modules/notifications/notification.model');
 const { getMemberVisitModel } = require('./modules/memberVisits/visit.model');
 const { getExpenseModel } = require('./modules/expenses/expense.model');
 const { getLeadModel } = require('./modules/leads/lead.model');
@@ -255,12 +258,18 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     mountRouter('/api/v1/gyms/:gymId/settings', createGymSettingsRouter(
       createGymSettingsService({ Gym: getGymModel(database.connection), authorizationService }), authService,
       createAuthorizationMiddleware(authorizationService)));
-    mountRouter('/api/v1/gyms/:gymId/member-overview', createMemberOverviewRouter(
-      createMemberOverviewService({ Gym: getGymModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
-        MemberSubscription: getMemberSubscriptionModel(database.connection), Payment: getPaymentModel(database.connection),
-        MemberVisit: getMemberVisitModel(database.connection), MembershipFreeze: getMembershipFreezeModel(database.connection),
-        authorizationService }), authService,
+    const overviewService = createMemberOverviewService({ Gym: getGymModel(database.connection),
+      MemberProfile: getMemberProfileModel(database.connection),
+      MemberSubscription: getMemberSubscriptionModel(database.connection), Payment: getPaymentModel(database.connection),
+      MemberVisit: getMemberVisitModel(database.connection), MembershipFreeze: getMembershipFreezeModel(database.connection),
+      authorizationService });
+    mountRouter('/api/v1/gyms/:gymId/member-overview', createMemberOverviewRouter(overviewService, authService,
       createAuthorizationMiddleware(authorizationService)));
+    mountRouter('/api/v1/gyms/:gymId/notifications', createNotificationRouter(createNotificationService({
+      overviewService, Lead: getLeadModel(database.connection), PaymentClaim: getPaymentClaimModel(database.connection),
+      MemberProfile: getMemberProfileModel(database.connection),
+      NotificationSeen: getNotificationSeenModel(database.connection) }), authService,
+    createAuthorizationMiddleware(authorizationService)));
     const visitService = createMemberVisitService({ Gym: getGymModel(database.connection),
       MemberProfile: getMemberProfileModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
       Payment: getPaymentModel(database.connection), MemberVisit: getMemberVisitModel(database.connection),
