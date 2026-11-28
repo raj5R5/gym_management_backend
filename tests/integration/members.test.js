@@ -123,12 +123,35 @@ test('inactive/suspended/removed access and inactive/nonexistent gyms deny membe
 
 
 
-test('normalized code uniqueness is enforced by MongoDB under concurrent creation within one gym', async () => {
+test('phone uniqueness is enforced by MongoDB under concurrent creation within one gym', async () => {
   const token = await login();
-  const results = await Promise.all([' gym001 ', 'GYM001'].map((memberCode) => send('post', path(), token, input({ memberCode }))));
+  // The same number written two ways is one phone.
+  const results = await Promise.all(['+91 98765 43210', '9876543210'].map((phone, index) =>
+    send('post', path(), token, input({ memberCode: `GYM00${index}`, phone }))));
   assert.deepEqual(results.map((result) => result.status).sort(), [201, 409]);
-  error(results.find((result) => result.status === 409), 409, 'DUPLICATE_MEMBER_CODE');
+  error(results.find((result) => result.status === 409), 409, 'DUPLICATE_MEMBER_PHONE');
   assert.equal(await models.MemberProfile.countDocuments(), 1);
+});
+
+test('member codes may repeat and are numbered by the server when left out', async () => {
+  const token = await login();
+  const first = await create(token);
+  const second = await create(token, { phone: '9876543299' });
+  assert.equal(first.memberCode, 'GYM001'); assert.equal(second.memberCode, 'GYM001');
+  const body = input({ phone: '9876543298' }); delete body.memberCode;
+  const numbered = await send('post', path(), token, body);
+  assert.equal(numbered.status, 201); assert.equal(numbered.body.data.memberCode, 'M0003');
+});
+
+test('a duplicate phone names the existing member and an edit cannot take a used phone', async () => {
+  const token = await login(); const first = await create(token);
+  const response = await send('post', path(), token, input({ memberCode: 'NEW1', phone: '098765-43210' }));
+  error(response, 409, 'DUPLICATE_MEMBER_PHONE');
+  assert.deepEqual(response.body.error.details, { memberId: first.id, name: 'Alex River', memberCode: 'GYM001' });
+  const other = await create(token, { phone: '9876500000' });
+  error(await send('patch', `${path()}/${other.id}`, token, { phone: '+919876543210' }), 409, 'DUPLICATE_MEMBER_PHONE');
+  // Saving a member's own number again is fine.
+  assert.equal((await send('patch', `${path()}/${first.id}`, token, { phone: '9876543210' })).status, 200);
 });
 
 test('same code in different gyms is allowed and code conflicts do not enumerate other gyms', async () => {
@@ -153,7 +176,7 @@ test('admin/trainer can list and get; members cannot read broad lists or individ
 
 test('pagination is bounded and stable and metadata totals respect status and search', async () => {
   const token = await login();
-  for (const [memberCode, status] of [['A01', 'active'], ['A02', 'inactive'], ['A03', 'active']]) await create(token, { memberCode, status });
+  for (const [memberCode, status, phone] of [['A01', 'active', '9000000001'], ['A02', 'inactive', '9000000002'], ['A03', 'active', '9000000003']]) await create(token, { memberCode, status, phone });
   const first = await send('get', `${path()}?page=1&limit=2`, token);
   const second = await send('get', `${path()}?page=2&limit=2`, token);
   assert.deepEqual(first.body.meta.pagination, { page: 1, limit: 2, total: 3 });
@@ -280,13 +303,16 @@ test('service rechecks current gym access instead of trusting stale authorizatio
   assert.equal(await models.MemberProfile.countDocuments(), 0);
 });
 
-test('startup creates member uniqueness indexes without dropping unrelated indexes', async () => {
+test('startup makes phone the unique member key, drops the old code index and keeps unrelated ones', async () => {
   await models.MemberProfile.collection.dropIndexes();
   await models.MemberProfile.collection.createIndex({ firstName: 1 }, { name: 'retained_member_index' });
+  await models.MemberProfile.collection.createIndex({ gymId: 1, memberCode: 1 }, { name: 'member_gym_code_unique', unique: true });
   const lifecycle = await startServer({ config: { ...config, port: 0 }, database: createDatabase({ logger: createLogger(config) }) });
   try {
     const indexes = await models.MemberProfile.listIndexes();
-    assert.ok(indexes.some((index) => index.name === 'member_gym_code_unique' && index.unique));
+    assert.ok(indexes.some((index) => index.name === 'member_gym_phone_unique' && index.unique));
+    assert.ok(indexes.some((index) => index.name === 'member_gym_code' && !index.unique));
+    assert.ok(!indexes.some((index) => index.name === 'member_gym_code_unique'));
     assert.ok(indexes.some((index) => index.name === 'retained_member_index'));
   } finally { await lifecycle.shutdown('test'); }
 });
@@ -325,4 +351,16 @@ test('legacy branch-bearing record remains readable/editable without branch look
   assert.equal(updated.body.data.branchId, undefined);
   assert.equal(String((await models.MemberProfile.findById(original.id).lean()).branchId), String(legacy));
   assert.equal((await send('get', path() + '/' + original.id, token)).status, 200);
+});
+
+test('older members get a phone key at startup; an already-taken number is left without one', async () => {
+  const { backfillMemberPhoneKeys } = require('../../src/modules/members/member.migrations');
+  await models.MemberProfile.createIndexes();
+  const old = (memberCode, phone) => ({ gymId: gymA._id, memberCode, firstName: 'Old', lastName: 'Member', phone, status: 'active',
+    createdAt: new Date(), updatedAt: new Date() });
+  await models.MemberProfile.collection.insertMany([old('OLD1', '+91 90000 11111'), old('OLD2', '9000011111'), old('OLD3', '9000022222')]);
+  assert.deepEqual(await backfillMemberPhoneKeys(models.MemberProfile), { updated: 2, skipped: 1 });
+  assert.equal(await models.MemberProfile.countDocuments({ phoneKey: '9000011111' }), 1);
+  assert.deepEqual(await backfillMemberPhoneKeys(models.MemberProfile), { updated: 0, skipped: 1 });
+  error(await send('post', path(), await login(), input({ phone: '9000022222' })), 409, 'DUPLICATE_MEMBER_PHONE');
 });

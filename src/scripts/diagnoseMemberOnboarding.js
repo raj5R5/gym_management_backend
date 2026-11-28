@@ -7,7 +7,7 @@ const { getMemberProfileModel } = require('../modules/members/member.model');
 const { getMemberSubscriptionModel } = require('../modules/subscriptions/subscription.model');
 const { getPaymentModel } = require('../modules/payments/payment.model');
 const { getMemberOnboardingOperationModel } = require('../modules/memberOnboardingComplete/operation.model');
-const { onboardMember } = require('../modules/members/member.validation');
+const { memberCode } = require('../modules/members/member.validation');
 const { createPayment, methods } = require('../modules/payments/payment.validation');
 const { idempotencyKey } = require('../modules/memberOnboardingComplete/complete.validation');
 
@@ -32,7 +32,7 @@ const inputSchema = z.object({
   DIAGNOSTIC_USER_ID: objectId,
   DIAGNOSTIC_PAYMENT_METHOD: z.enum(methods),
   DIAGNOSTIC_PAYMENT_REFERENCE: createPayment.shape.transactionReference.unwrap(),
-  DIAGNOSTIC_MEMBER_CODE: onboardMember.shape.memberCode,
+  DIAGNOSTIC_MEMBER_CODE: memberCode,
   DIAGNOSTIC_IDEMPOTENCY_KEY: idempotencyKey.optional(),
 });
 
@@ -119,7 +119,8 @@ async function verifyStorage(db) {
   }
   const expected = [
     [collections.payment, paymentIndex],
-    [collections.member, { name: 'member_gym_code_unique', key: { gymId: 1, memberCode: 1 } }],
+    [collections.member, { name: 'member_gym_phone_unique', key: { gymId: 1, phoneKey: 1 },
+      partialFilterExpression: { phoneKey: { $type: 'string' } } }],
     [collections.operation, { name: 'onboarding_actor_gym_key_unique', key: { gymId: 1, userId: 1, keyDigest: 1 } }],
   ];
   for (const [name, definition] of expected) {

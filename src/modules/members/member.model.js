@@ -16,6 +16,8 @@ const schema = new Schema({
   memberCode: { type: String, required: true, trim: true, uppercase: true,
     match: /^[A-Z0-9][A-Z0-9_-]{1,31}$/, immutable: true },
   firstName: { ...text(80), required: true }, lastName: { ...text(80), required: true }, phone,
+  // Unique per gym (see member.phone.js); older members may lack it until backfilled.
+  phoneKey: { type: String, match: /^[0-9]{7,15}$/ },
   dateOfBirth: { type: Date, validate: (value) => value <= new Date()
     && value.getUTCHours() === 0 && value.getUTCMinutes() === 0 && value.getUTCSeconds() === 0 && value.getUTCMilliseconds() === 0 },
   gender: { type: String, enum: genders }, address, emergencyContact,
@@ -24,7 +26,10 @@ const schema = new Schema({
   photoRevision: { type: Number, min: 0, default: 0, validate: Number.isSafeInteger },
   status: { type: String, enum: statuses, required: true, default: 'active' },
 }, { timestamps: true, strict: 'throw', bufferCommands: false, autoCreate: false, autoIndex: false });
-schema.index({ gymId: 1, memberCode: 1 }, { unique: true, name: 'member_gym_code_unique' });
+// Member codes are labels and may repeat; the phone number identifies a member.
+schema.index({ gymId: 1, memberCode: 1 }, { name: 'member_gym_code' });
+schema.index({ gymId: 1, phoneKey: 1 }, { unique: true, name: 'member_gym_phone_unique',
+  partialFilterExpression: { phoneKey: { $type: 'string' } } });
 schema.index({ gymId: 1, status: 1, createdAt: -1, _id: -1 }, { name: 'member_gym_status_list' });
 schema.index({ gymId: 1, createdAt: -1, _id: -1 }, { name: 'member_gym_list' });
 function getMemberProfileModel(connection) {

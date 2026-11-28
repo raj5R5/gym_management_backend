@@ -3,7 +3,12 @@ const { requireAdultMember } = require('./member.age');
 const { photoFields } = require('../memberPhotos/photo.dto');
 const { objectId } = require('../gyms/gym.validation');
 const { createMember, onboardMember, updateMember, memberListQuery } = require('./member.validation');
-function fail(code) { const error = new Error('Member operation failed.'); error.code = code; throw error; }
+const { memberPhoneKey } = require('./member.phone');
+function fail(code, details) {
+  const error = new Error('Member operation failed.'); error.code = code;
+  if (details) error.details = details;
+  throw error;
+}
 function parse(schema, value) {
   const result = schema.safeParse(value);
   if (!result.success) fail('VALIDATION_ERROR');
@@ -31,9 +36,24 @@ function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.d
     if (!member) fail('MEMBER_NOT_FOUND');
     return member;
   }
+  // One member per phone number in a gym; the unique index also guards races.
+  async function requireFreePhone(gymId, phoneKey, session, exceptId) {
+    const taken = await MemberProfile.findOne({ gymId, phoneKey, ...(exceptId ? { _id: { $ne: exceptId } } : {}) })
+      .select('_id firstName lastName memberCode').session(session ?? null).lean();
+    if (taken) fail('DUPLICATE_MEMBER_PHONE', { memberId: String(taken._id),
+      name: `${taken.firstName} ${taken.lastName}`, memberCode: taken.memberCode });
+  }
+  async function nextCode(gymId, session) {
+    // Codes may repeat by design, so a simple running number is enough.
+    const count = await MemberProfile.countDocuments({ gymId }).session(session ?? null);
+    return `M${String(count + 1).padStart(4, '0')}`;
+  }
   async function insert(gymId, data, userId, session) {
     if (data.dateOfBirth) requireAdultMember(data.dateOfBirth, (await gymCalendar(Gym, gymId, new Date(), session)).label);
-    const record = { ...data, gymId, ...(userId ? { userId } : {}) };
+    const phoneKey = memberPhoneKey(data.phone);
+    await requireFreePhone(gymId, phoneKey, session);
+    const memberCode = data.memberCode ?? await nextCode(gymId, session);
+    const record = { ...data, memberCode, phoneKey, gymId, ...(userId ? { userId } : {}) };
     for (const key of Object.keys(record)) if (record[key] === null) delete record[key];
     const created = session ? (await MemberProfile.create([record], { session }))[0] : await MemberProfile.create(record);
     return memberDto(created.toObject());
@@ -94,6 +114,10 @@ function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.d
       const set = {}, unset = {};
       for (const [key, value] of Object.entries(data)) {
         if (value === null) unset[key] = ''; else set[key] = value;
+      }
+      if (data.phone) {
+        set.phoneKey = memberPhoneKey(data.phone);
+        await requireFreePhone(gymId, set.phoneKey, undefined, previous._id);
       }
       const member = await MemberProfile.findOneAndUpdate({ _id: memberId, gymId },
         { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) },

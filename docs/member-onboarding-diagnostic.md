@@ -131,7 +131,7 @@ The member referenced by the operation result is also fetched by ID within the g
 The utility verifies model collection mappings and field types against the current factories. Before document reads, it requires ordinary existing collections, simple collation, and these existing unique indexes with the expected keys/partial filters:
 
 - `payment_gym_method_reference_unique`: `{ gymId: 1, paymentMethod: 1, transactionReference: 1 }`, partial `{ status: 'succeeded', transactionReference: { $type: 'string' } }`.
-- `member_gym_code_unique`: `{ gymId: 1, memberCode: 1 }`.
+- `member_gym_phone_unique`: `{ gymId: 1, phoneKey: 1 }`, partial `{ phoneKey: { $type: 'string' } }`.
 - `onboarding_actor_gym_key_unique`: `{ gymId: 1, userId: 1, keyDigest: 1 }`.
 
 Unexpected/missing collections, views, indexes, incompatible collation, malformed record IDs or mismatched operation scope cause a safe abort. No schema/index repair is attempted. Reference case is preserved; only outer whitespace is removed, exactly as in existing Zod validation. The successful-payment unique index enforces duplicates at insert time; the existing error handler maps that violation to HTTP 409 `DUPLICATE_PAYMENT_REFERENCE`. Changing the method or reference to evade the constraint is not a recovery procedure.

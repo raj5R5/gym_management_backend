@@ -41,7 +41,8 @@ function mockDb(records = fixture()) {
   const calls = [];
   const indexes = {
     [collections.payment]: [{ ...paymentIndex, unique: true }],
-    [collections.member]: [{ name: 'member_gym_code_unique', key: { gymId: 1, memberCode: 1 }, unique: true }],
+    [collections.member]: [{ name: 'member_gym_phone_unique', key: { gymId: 1, phoneKey: 1 }, unique: true,
+      partialFilterExpression: { phoneKey: { $type: 'string' } } }],
     [collections.operation]: [{ name: 'onboarding_actor_gym_key_unique', key: { gymId: 1, userId: 1, keyDigest: 1 }, unique: true }],
   };
   const metadata = Object.values(collections).map((name) => ({ name, type: 'collection' }));

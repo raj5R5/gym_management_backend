@@ -209,7 +209,7 @@ test('inactive gym and inactive account cannot create or retrieve stored results
 test('overpayment and duplicate payment reference roll back all newly requested records', async () => {
   const token = await login(); error(await send(token, body(membership({ payment: payment({ amountPaise: 150001 }) }))), 409, 'PAYMENT_OVERPAYMENT'); await counts();
   await complete(token, body(membership({ payment: payment({ method: 'upi', reference: 'REF-1001' }) })));
-  const second = { member: person({ memberCode: 'ME02' }), membership: membership({ payment: payment({ method: 'upi', reference: 'REF-1001' }) }) };
+  const second = { member: person({ memberCode: 'ME02', phone: '9876543299' }), membership: membership({ payment: payment({ method: 'upi', reference: 'REF-1001' }) }) };
   error(await send(token, second), 409, 'DUPLICATE_PAYMENT_REFERENCE'); await counts(1, 1, 1, 1);
 });
 for (const model of ['MemberSubscription', 'Payment', 'MemberOnboardingOperation']) test(`${model} failure after insertion rolls back entire transaction and allows corrected retry`, async (t) => {
@@ -228,10 +228,19 @@ test('failed transaction also rolls back gym and access concurrency writes', asy
   assert.deepEqual(await models.Gym.findById(gymA._id).lean(), gymBefore);
   assert.deepEqual(await models.GymAccess.findOne({ userId: accounts.admin._id }).lean(), accessBefore); await counts();
 });
-test('duplicate member code preserves existing member and leaves no extra subscription or operation', async () => {
+test('duplicate phone preserves existing member and leaves no extra subscription or operation', async () => {
   const token = await login(); const first = await complete(token);
-  error(await send(token, body(membership())), 409, 'DUPLICATE_MEMBER_CODE'); await counts(1, 0, 0, 1);
+  const response = await send(token, body(membership()));
+  error(response, 409, 'DUPLICATE_MEMBER_PHONE'); await counts(1, 0, 0, 1);
+  assert.equal(response.body.error.details.memberId, first.member.id);
   assert.equal((await models.MemberProfile.findById(first.member.id)).memberCode, 'ME01');
+});
+test('a member added without a code is numbered and the saved result keeps that code', async () => {
+  const token = await login(); const key = randomUUID();
+  const input = body(); delete input.member.memberCode;
+  const first = await complete(token, input, key);
+  assert.equal(first.member.memberCode, 'M0001');
+  assert.deepEqual(await complete(token, input, key), first); await counts(1, 0, 0, 1);
 });
 test('durable replay uses the saved result after app reconstruction, key order and normalization changes', async () => {
   const token = await login(); const key = randomUUID(); const input = body(membership({ payment: payment({ amountPaise: 40000 }) }));
@@ -264,7 +273,7 @@ test('concurrent differing payloads with one key commit only the winning request
 test('idempotency scope is independent across authenticated administrators and gyms', async () => {
   const token = await login(); const second = await login('admin2'); const key = randomUUID();
   const first = await complete(token, body(), key);
-  const other = await complete(second, { member: person({ memberCode: 'ME02' }) }, key); assert.notEqual(other.operationId, first.operationId);
+  const other = await complete(second, { member: person({ memberCode: 'ME02', phone: '9876543299' }) }, key); assert.notEqual(other.operationId, first.operationId);
   await models.GymAccess.create({ userId: accounts.admin._id, gymId: gymB._id, role: 'admin', status: 'active' });
   const response = await send(token, body(), key, gymB); assert.equal(response.status, 201); assert.equal(response.body.data.member.gymId, gymB.id);
   assert.notEqual(response.body.data.operationId, first.operationId); await counts(3, 0, 0, 3);

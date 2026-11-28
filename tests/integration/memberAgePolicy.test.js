@@ -53,7 +53,7 @@ test('all member creation paths reject a known minor before inserting financial 
 test('adult and unspecified optional DOB still create with existing contracts and no mandatory photo', async () => {
   for (const dateOfBirth of ['2000-01-01', undefined]) {
     const r = await auth(request(app).post(`/api/v1/gyms/${gym._id}/members`)).send({ ...person,
-      memberCode: dateOfBirth ? 'SYN01' : 'SYN02', ...(dateOfBirth ? { dateOfBirth } : {}) });
+      memberCode: dateOfBirth ? 'SYN01' : 'SYN02', phone: dateOfBirth ? '9876543210' : '9876543212', ...(dateOfBirth ? { dateOfBirth } : {}) });
     assert.equal(r.status, 201); assert.equal(r.body.data.photoUrl, undefined);
   }
 });

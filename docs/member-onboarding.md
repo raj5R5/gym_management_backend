@@ -31,7 +31,7 @@ restrictions and existing member CRUD authorization are unchanged.
 }
 ```
 
-Required fields are memberCode, firstName, lastName and phone. All others shown
+Required fields are firstName, lastName and phone; memberCode is optional. All others shown
 are optional. Omit branchId to leave the member unassigned to a branch; no branch
 is selected automatically, and null/invalid identifiers are rejected. Optional
 birth date, gender, address and emergency contact preserve existing member-domain
@@ -52,12 +52,11 @@ always inserts status=active. No login account is created or linked.
 
 ## Member identity and branch checks
 
-Canonical uniqueness is gymId + normalized memberCode, enforced by the existing
-unique index, including concurrent requests. Duplicate requests return the normal
-409 DUPLICATE_MEMBER_CODE envelope without merging, reusing or updating the
-existing member. Member codes remain immutable under existing management rules.
-The same code in different authorized gyms is valid. Shared phone numbers are
-allowed; no phone uniqueness or duplicate-person heuristic is introduced.
+Canonical uniqueness is gymId + phone key (see member-management.md), enforced
+by a unique index, including concurrent requests. Duplicate requests return 409
+DUPLICATE_MEMBER_PHONE naming the existing member, without merging, reusing or
+updating it. Member codes may repeat, are numbered when omitted, and remain
+immutable. The same phone in different authorized gyms is valid.
 
 A supplied branch is looked up within the authorized gym and must be active.
 Missing/foreign branches produce BRANCH_NOT_FOUND (404); inactive branches produce

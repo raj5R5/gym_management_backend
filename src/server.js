@@ -4,6 +4,7 @@ const { createDatabase } = require('./config/database');
 const { createApp, createBootstrapApp } = require('./app');
 const { initializePasswords } = require('./modules/auth/password');
 const { verifyIdentityIndexes, migrateIdentityIndexes } = require('./config/identityIndexes');
+const { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys } = require('./modules/members/member.migrations');
 
 function flushLogger(logger) {
   return new Promise((resolve, reject) => logger.flush((error) => error ? reject(error) : resolve()));
@@ -94,6 +95,7 @@ async function startServer({
     if (stopping) throw new Error('Startup interrupted.');
     app = createApp({ config, logger, database });
     if (database.connection?.models?.AuthSession) {
+      await dropUniqueMemberCodeIndex(database.connection.models.MemberProfile);
       await Promise.all([
         database.connection.models.AuthSession.createIndexes(),
         database.connection.models.PasswordRecovery?.createIndexes(),
@@ -120,6 +122,7 @@ async function startServer({
         database.connection.models.LoginThrottle?.createIndexes(),
         database.connection.models.EmailVerification?.createIndexes(),
       ]);
+      await backfillMemberPhoneKeys(database.connection.models.MemberProfile, logger);
     }
     if (config.enableBootstrapRoutes && ['development', 'test'].includes(config.nodeEnv)) {
       bootstrapApp = createBootstrapApp({ config, logger, database });

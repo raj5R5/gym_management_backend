@@ -13,7 +13,7 @@ not create passwords, accounts, GymAccess, or any other domain records.
 | gymId | Required immutable Gym reference; derived from authorized URL scope |
 | userId | Optional immutable UserAccount reference; trusted server-side relationship only |
 | branchId | Optional Branch reference belonging to the same gym; mutable |
-| memberCode | Required immutable gym-facing code, trimmed and uppercased |
+| memberCode | Optional immutable gym-facing label, trimmed and uppercased; numbered `M0001`, `M0002`, … when left out. Codes may repeat |
 | firstName / lastName | Required trimmed strings, 1–80 characters each |
 | phone | Required string, up to 25 characters; optional leading +, digits/spaces/parentheses/hyphens; 7–15 digits |
 | dateOfBirth | Optional calendar date in YYYY-MM-DD, not in the future; stored at UTC midnight |
@@ -31,9 +31,19 @@ supported; moving gyms is not.
 
 Code format: 2–32 ASCII characters, first character A–Z or 0–9; remaining
 characters A–Z, 0–9, underscore or hyphen. Example: ` gym001 ` becomes `GYM001`.
-MongoDB enforces unique `(gymId, memberCode)` through `member_gym_code_unique`.
-The same code is valid in another gym. Codes are not generated automatically or
-released when a member is deactivated. Additional indexes support gym lists and
+Codes are labels, not identities: they may repeat within a gym (index
+`member_gym_code`, not unique). When a request leaves the code out the server
+uses `M` plus the gym's member count + 1, padded to four digits.
+
+The phone number identifies a member: one member per phone in a gym. `phoneKey`
+holds its digits (the last 10 when longer, so `+91 98765 43210` and
+`9876543210` match) and `member_gym_phone_unique` enforces `(gymId, phoneKey)`
+for documents that have a key, including concurrent requests. Create, onboard
+and phone edits return 409 `DUPLICATE_MEMBER_PHONE` with `details: { memberId,
+name, memberCode }` of the member who has the number. The same phone is valid in
+another gym. At startup the old unique `member_gym_code_unique` index is dropped
+and older members get a `phoneKey`; when two older members already shared a
+number, the later one is left without a key and is logged as skipped. Additional indexes support gym lists and
 gym/status lists sorted by creation time and ID. Startup adds declared member
 indexes without deleting unrelated indexes; conflicting existing data stops
 startup rather than silently skipping uniqueness.

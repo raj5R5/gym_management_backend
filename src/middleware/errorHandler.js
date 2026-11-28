@@ -75,6 +75,7 @@ const publicErrors = {
   PT_SESSION_DATE_INVALID: [400, 'Pick a session date between the package start and today.'],
   LEAD_NOT_FOUND: [404, 'Enquiry not found.'],
   DUPLICATE_LEAD: [409, 'An open enquiry with this phone number already exists.'],
+  DUPLICATE_MEMBER_PHONE: [409, 'A member with this phone number already exists in this gym.'],
   LEAD_STATE_CHANGED: [409, 'This enquiry changed or has already joined. Reload and try again.'],
   FREEZE_NOT_ALLOWED: [409, 'This membership cannot be frozen with these dates.'],
   FREEZE_OVERLAP: [409, 'This freeze overlaps another freeze on the same membership.'],
@@ -122,6 +123,8 @@ function errorHandler(error, req, res, next) {
       [status, code, message] = [409, 'DUPLICATE_ACTIVE_ASSIGNMENT', 'An active assignment already exists for this relationship.'];
     } else if (error.keyPattern?.trainerCode && error.keyPattern?.gymId) {
       [status, code, message] = [409, 'DUPLICATE_TRAINER_CODE', 'Trainer code already exists in this gym.'];
+    } else if (error.keyPattern?.phoneKey && error.keyPattern?.gymId) {
+      [status, code, message] = [409, 'DUPLICATE_MEMBER_PHONE', 'A member with this phone number already exists in this gym.'];
     } else if (error.keyPattern?.memberCode && error.keyPattern?.gymId) {
       [status, code, message] = [409, 'DUPLICATE_MEMBER_CODE', 'Member code already exists in this gym.'];
     } else if (error.keyPattern?.normalizedEmail) {
@@ -145,7 +148,8 @@ function errorHandler(error, req, res, next) {
   if (status >= 500) req.log?.error({ err: error, requestId: req.id }, 'Request failed');
 
   // Only allow-listed codes carry structured, non-sensitive details for the client.
-  const details = ['MEMBERSHIP_NOT_ACTIVE', 'FREEZE_NOT_ALLOWED', 'DISCOUNT_EXCEEDS_BALANCE', 'DUPLICATE_LEAD'].includes(code)
+  const details = ['MEMBERSHIP_NOT_ACTIVE', 'FREEZE_NOT_ALLOWED', 'DISCOUNT_EXCEEDS_BALANCE', 'DUPLICATE_LEAD',
+    'DUPLICATE_MEMBER_PHONE'].includes(code)
     && error.details
     ? { details: error.details } : {};
   return res.status(status).json({

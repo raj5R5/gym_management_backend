@@ -108,7 +108,7 @@ test('admin and trainer cannot select an unauthorized gym', async () => {
 });
 test('required fields, lengths and formats reuse existing member validation', async () => {
   const token = await login();
-  for (const field of ['memberCode', 'firstName', 'lastName', 'phone']) {
+  for (const field of ['firstName', 'lastName', 'phone']) {
     const body = input(); delete body[field]; error(await send('post', onboarding(), token, body), 400, 'VALIDATION_ERROR');
   }
   for (const changes of [{ memberCode: 'x' }, { memberCode: 'invalid space' }, { memberCode: 'x'.repeat(33) }, { firstName: ' ' },
@@ -130,21 +130,24 @@ test('optional fields and active branch return existing safe member DTO', async 
   assert.doesNotMatch(JSON.stringify(data), /password|token|session|normalized|__v|"_id"|userId|role|permissions/i);
 });
 
-test('duplicate normalized member code conflicts without changing original member', async () => {
+test('duplicate phone conflicts without changing the original member', async () => {
   const token = await login(); const data = await onboard(token); const before = await models.MemberProfile.findById(data.id).lean();
-  error(await send('post', onboarding(), token, input({ memberCode: ' gym001 ', firstName: 'Changed' })), 409, 'DUPLICATE_MEMBER_CODE');
+  error(await send('post', onboarding(), token, input({ memberCode: 'OTHER', firstName: 'Changed' })), 409, 'DUPLICATE_MEMBER_PHONE');
   assert.deepEqual(await models.MemberProfile.findById(data.id).lean(), before); assert.equal(await models.MemberProfile.countDocuments(), 1);
 });
-test('concurrent duplicate onboarding is protected by existing database uniqueness', async () => {
-  const token = await login(); const results = await Promise.all([send('post', onboarding(), token, input()), send('post', onboarding(), token, input({ memberCode: ' gym001 ' }))]);
+test('concurrent duplicate onboarding is protected by database phone uniqueness', async () => {
+  const token = await login(); const results = await Promise.all([send('post', onboarding(), token, input()), send('post', onboarding(), token, input({ memberCode: 'OTHER' }))]);
   assert.deepEqual(results.map((response) => response.status).sort(), [201, 409]);
-  assert.equal(results.find((response) => response.status === 409).body.error.code, 'DUPLICATE_MEMBER_CODE');
+  assert.equal(results.find((response) => response.status === 409).body.error.code, 'DUPLICATE_MEMBER_PHONE');
   assert.equal(await models.MemberProfile.countDocuments(), 1);
 });
-test('same code in distinct authorized gyms and shared phone numbers are supported', async () => {
-  const token = await login(); await onboard(token); await onboard(token, { memberCode: 'GYM002' });
+test('codes may repeat in a gym, a phone may repeat across gyms, and a missing code is numbered', async () => {
+  const token = await login(); await onboard(token); await onboard(token, { phone: '9876543299' });
   await models.GymAccess.create({ userId: admin._id, gymId: gymB._id, role: 'admin', status: 'active' }); await onboard(token, {}, gymB);
-  assert.equal(await models.MemberProfile.countDocuments({ phone: input().phone }), 3);
+  assert.equal(await models.MemberProfile.countDocuments({ memberCode: 'GYM001' }), 3);
+  const body = input({ phone: '9876543298' }); delete body.memberCode;
+  const numbered = await send('post', onboarding(), token, body);
+  assert.equal(numbered.status, 201); assert.equal(numbered.body.data.memberCode, 'M0003');
 });
 for (const field of ['gymId', 'userId', 'status', 'createdAt', 'updatedAt', 'normalizedEmail', 'normalizedMemberCode', '_id', 'id', 'password', 'passwordHash',
   'refreshToken', 'sessionId', 'subscriptionId', 'planId', 'membershipPlanId', 'payment', 'amountPaise', 'trainerId', 'assignmentId', 'role', 'permissions', 'unknown'])
@@ -163,7 +166,7 @@ test('nested unknown fields, operators and invalid gym IDs are rejected', async 
 test('existing member creation/read/update behavior and cross-gym isolation remain intact', async () => {
   const token = await login(); const old = await create(token, { status: 'inactive' });
   assert.equal(old.status, 'inactive');
-  const created = await onboard(token, { memberCode: 'GYM002' });
+  const created = await onboard(token, { memberCode: 'GYM002', phone: '9876543288' });
   assert.equal((await send('get', `${path()}/${created.id}`, token)).status, 200);
   assert.equal((await send('get', path(), token)).body.meta.pagination.total, 2);
   assert.equal((await send('patch', `${path()}/${created.id}`, token, { status: 'suspended', phone: '9876543211' })).body.data.status, 'suspended');

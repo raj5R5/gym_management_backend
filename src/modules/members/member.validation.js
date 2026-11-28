@@ -22,10 +22,11 @@ const mutable = {
   gender: z.enum(genders).nullable().optional(), address: address.nullable().optional(),
   emergencyContact: emergencyContact.nullable().optional(), status: z.enum(statuses),
 };
-const createMember = z.strictObject({ ...mutable, memberCode, status: z.enum(statuses).default('active') });
+// The code is optional: the server numbers members (M0001, ...) when it is left out.
+const createMember = z.strictObject({ ...mutable, memberCode: memberCode.optional(), status: z.enum(statuses).default('active') });
 const onboardMember = createMember.omit({ status: true });
 const updateMember = z.strictObject(mutable).partial()
   .refine((value) => Object.keys(value).length > 0, 'Update cannot be empty');
 const memberParams = z.strictObject({ gymId: objectId, memberId: objectId });
 const memberListQuery = listQuery.extend({ status: z.enum(statuses).optional(), search: text(100).optional() });
-module.exports = { createMember, onboardMember, updateMember, memberParams, memberListQuery, statuses, genders };
+module.exports = { memberCode, createMember, onboardMember, updateMember, memberParams, memberListQuery, statuses, genders };
