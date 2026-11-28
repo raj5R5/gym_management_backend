@@ -12,6 +12,8 @@ const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const schemas = {
   request: z.strictObject({ phone: mobile }),
   verify: z.strictObject({ phone: mobile, code, client: z.literal('mobile').optional() }),
+  registerAccount: z.strictObject({ signupToken: token, displayName: z.string().trim().min(1).max(120),
+    client: z.literal('mobile').optional() }),
   registerOwner: z.strictObject({ signupToken: token,
     ownerFullName: createUserAccount.shape.displayName.unwrap(), gymName: createGym.shape.name,
     email: createUserAccount.shape.email.optional(), gymContactPhone: contact.shape.phone,
@@ -34,7 +36,7 @@ function tokens(req, res, status, result) {
 }
 
 /** Public: request a code, verify it to sign in, or create an owner account. */
-function createPhoneAuthRouter({ otpService, authService, registrationService }) {
+function createPhoneAuthRouter({ otpService, authService, registrationService, linker }) {
   const router = Router();
   router.use(['/otp', '/phone'], noStore, mobileOnly);
   router.post('/otp/request', authLimiter(10), validate({ body: schemas.request }), async (req, res) => {
@@ -43,10 +45,20 @@ function createPhoneAuthRouter({ otpService, authService, registrationService })
   router.post('/otp/verify', authLimiter(30), validate({ body: schemas.verify }), async (req, res) => {
     const { phone, code: entered } = req.validated.body;
     await otpService.verify({ phoneKey: phone, purpose: 'signin', code: entered });
-    const signedIn = await authService.signInVerifiedPhone(phone, 'mobile', audit(req));
+    // Records a gym made for this number are linked before the session starts.
+    const signedIn = await authService.signInVerifiedPhone(phone, 'mobile', audit(req),
+      linker ? (userId) => linker.linkForPhone(userId) : undefined);
     if (signedIn) return tokens(req, res, 'signed_in', signedIn);
     // A new number: the ticket lets this person create an account for it.
     return send(req, res, { status: 'new_account', phone: displayPhone(phone), ...await otpService.issueSignupTicket(phone) });
+  });
+  // A member or trainer: an account for the verified phone, linked to any gym
+  // records made for it. With none, they can ask a gym to let them join.
+  router.post('/phone/register-account', authLimiter(5), validate({ body: schemas.registerAccount }), async (req, res) => {
+    const user = await registrationService.registerAccountByPhone(req.validated.body);
+    const linked = linker ? await linker.linkForPhone(user._id) : [];
+    const session = await authService.startSession(user, 'mobile', audit(req));
+    return tokens(req, res, 'signed_in', { ...session, linked });
   });
   router.post('/phone/register-owner', authLimiter(5), validate({ body: schemas.registerOwner }), async (req, res) => {
     const user = await registrationService.registerByPhone(req.validated.body);
@@ -56,7 +68,7 @@ function createPhoneAuthRouter({ otpService, authService, registrationService })
 }
 
 /** Signed in: add or change the account's phone, or get a code to confirm a change. */
-function createAccountPhoneRouter({ otpService, authService, UserAccount }) {
+function createAccountPhoneRouter({ otpService, authService, UserAccount, linker }) {
   const router = Router();
   router.use(noStore);
   const auth = authenticate(authService);
@@ -81,7 +93,12 @@ function createAccountPhoneRouter({ otpService, authService, UserAccount }) {
       if (error.code === 11000) fail('PHONE_ALREADY_REGISTERED');
       throw error;
     }
-    send(req, res, { phone: displayPhone(phone), phoneVerified: true });
+    const linked = linker ? await linker.linkForPhone(req.auth.user._id) : [];
+    send(req, res, { phone: displayPhone(phone), phoneVerified: true, linked });
+  });
+  // "Check again": links records a gym added for this verified phone since.
+  router.post('/link-profiles', authLimiter(20), auth, validate({ body: schemas.empty }), async (req, res) => {
+    send(req, res, { linked: linker ? await linker.linkForPhone(req.auth.user._id) : [] });
   });
   router.post('/confirm-code', authLimiter(10), auth, validate({ body: schemas.empty }), async (req, res) => {
     const user = req.auth.user;

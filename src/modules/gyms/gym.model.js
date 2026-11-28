@@ -25,9 +25,13 @@ const gymSchema = new Schema({
   status: { type: String, enum: ['active', 'inactive'], default: 'active', required: true },
   contact: contactSchema,
   settings: settingsSchema,
+  // Short code members and trainers enter (or scan) to ask to join. Made on first use.
+  joinCode: { type: String, match: /^[A-HJ-NP-Z2-9]{6}$/ },
 }, { timestamps: true, strict: 'throw', bufferCommands: false, autoCreate: false, autoIndex: false });
 gymSchema.index({ nameKey: 1 }, { unique: true, name: 'gym_name_unique' });
 gymSchema.index({ createdAt: -1, _id: -1 }, { name: 'gym_list' });
+gymSchema.index({ joinCode: 1 }, { unique: true, name: 'gym_join_code_unique',
+  partialFilterExpression: { joinCode: { $type: 'string' } } });
 
 function getGymModel(connection) {
   return connection.models.Gym || connection.model('Gym', gymSchema);

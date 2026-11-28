@@ -28,4 +28,14 @@ async function backfillMemberPhoneKeys(MemberProfile, logger) {
   return { updated, skipped };
 }
 
-module.exports = { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys };
+/** Gives older trainers a phone key, so they can be found when they sign in by phone. */
+async function backfillTrainerPhoneKeys(TrainerProfile) {
+  if (!TrainerProfile) return 0;
+  const rows = await TrainerProfile.find({ phoneKey: { $exists: false } }).select('_id phone').lean();
+  for (const row of rows) {
+    await TrainerProfile.updateOne({ _id: row._id, phoneKey: { $exists: false } }, { $set: { phoneKey: memberPhoneKey(row.phone) } });
+  }
+  return rows.length;
+}
+
+module.exports = { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys };

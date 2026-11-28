@@ -123,7 +123,7 @@ test('optional fields and active branch return existing safe member DTO', async 
     dateOfBirth: '1995-06-12', gender: 'prefer_not_to_say', address: { line1: 'Home Road', line2: 'Suite 1', city: 'City', state: 'State', postalCode: '411001', countryCode: 'IN' },
     emergencyContact: { name: 'Pat', phone: '9876543211', relationship: 'Sibling' } }));
   assert.equal(response.status, 201); const data = response.body.data;
-  assert.deepEqual(Object.keys(data).sort(), ['id', 'gymId', 'memberCode', 'firstName', 'lastName', 'phone', 'dateOfBirth', 'gender', 'address', 'emergencyContact', 'status', 'createdAt', 'updatedAt'].sort());
+  assert.deepEqual(Object.keys(data).sort(), ['id', 'gymId', 'memberCode', 'firstName', 'lastName', 'phone', 'phoneVerified', 'dateOfBirth', 'gender', 'address', 'emergencyContact', 'status', 'createdAt', 'updatedAt'].sort());
   assert.equal(data.memberCode, 'GYM001'); assert.equal(data.branchId, undefined); assert.equal(data.dateOfBirth, '1995-06-12');
   assert.equal(data.gender, 'prefer_not_to_say'); assert.equal(data.emergencyContact.name, 'Pat'); assert.equal(data.address.countryCode, 'IN');
   assert.equal(response.body.meta.requestId, response.headers['x-request-id']); assert.equal(response.headers['cache-control'], 'no-store');

@@ -1,3 +1,4 @@
+const { memberPhoneKey } = require('../members/member.phone');
 const { objectId } = require('../gyms/gym.validation');
 const { createTrainer, updateTrainer, trainerListInput } = require('./trainer.validation');
 function fail(code) { const error = new Error('Trainer operation failed.'); error.code = code; throw error; }
@@ -68,6 +69,7 @@ function createTrainerService({ TrainerProfile, UserAccount, authorizationServic
       for (const [key, value] of Object.entries(data)) {
         if (value === null) unset[key] = ''; else set[key] = value;
       }
+      if (set.phone) set.phoneKey = memberPhoneKey(set.phone);
       const trainer = await TrainerProfile.findOneAndUpdate({ _id: trainerId, gymId },
         { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) },
         { returnDocument: 'after', runValidators: true }).lean();

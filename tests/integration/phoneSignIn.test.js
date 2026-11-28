@@ -138,7 +138,7 @@ test('an email account adds a phone, then signs in with it; a taken phone is ref
   assert.equal((await post('/api/v1/account/phone/request', { phone: '9123456780' }, bearer)).status, 200);
   assert.equal((await post('/api/v1/account/phone/confirm', { phone: '9123456780', code: '000000' }, bearer)).body.error.code, 'INVALID_OTP');
   const confirmed = await post('/api/v1/account/phone/confirm', { phone: '9123456780', code: '246810' }, bearer);
-  assert.deepEqual(confirmed.body.data, { phone: '+919123456780', phoneVerified: true });
+  assert.deepEqual(confirmed.body.data, { phone: '+919123456780', phoneVerified: true, linked: [] });
   assert.equal((await ask('9123456780')).status, 200);
   assert.equal((await verify('9123456780')).body.data.status, 'signed_in');
 

@@ -9,6 +9,25 @@ function createOwnerRegistrationService({ UserAccount, Gym, GymAccess, hash = ha
      * A gym owner who signed up with a verified phone: no password, email optional.
      * The sign-up ticket is used up in the same transaction as the new account.
      */
+    /** A member or trainer account for a verified phone; gym access comes from linking or joining. */
+    async registerAccountByPhone(data) {
+      if (!otpService) fail('OTP_DELIVERY_UNAVAILABLE');
+      const session = await UserAccount.db.startSession();
+      let created;
+      try {
+        await session.withTransaction(async () => {
+          const phoneKey = await otpService.consumeSignupTicket(data.signupToken, session);
+          if (await UserAccount.exists({ phoneKey }).session(session)) fail('PHONE_ALREADY_REGISTERED');
+          const [user] = await UserAccount.create([{ displayName: data.displayName, status: 'active',
+            phone: `+91${phoneKey}`, phoneKey, phoneVerifiedAt: new Date() }], { session });
+          created = user.toObject();
+        }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+        return created;
+      } catch (error) {
+        if (error.code === 11000 && error.keyPattern?.phoneKey) fail('PHONE_ALREADY_REGISTERED');
+        throw error;
+      } finally { await session.endSession(); }
+    },
     async registerByPhone(data) {
       if (!otpService) fail('OTP_DELIVERY_UNAVAILABLE');
       const session = await UserAccount.db.startSession();

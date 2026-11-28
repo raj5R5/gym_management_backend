@@ -115,6 +115,16 @@ const publicErrors = {
   EMAIL_NOT_SET: [409, 'Add an email address first.'],
   PASSWORD_NOT_SET: [409, 'This account signs in with a phone code and has no password.'],
   ACCOUNT_NEEDS_SIGN_IN_METHOD: [409, 'Keep an email or a verified phone so you can sign in.'],
+  GYM_CODE_NOT_FOUND: [404, 'No gym has that code. Check it with your gym.'],
+  GYM_CODE_UNAVAILABLE: [503, 'A gym code could not be made right now. Try again.'],
+  ALREADY_IN_GYM: [409, 'You already belong to this gym.'],
+  JOIN_REQUEST_PENDING: [409, 'You already asked to join this gym. Wait for the owner to answer.'],
+  JOIN_REQUEST_NOT_FOUND: [404, 'This join request is no longer waiting.'],
+  JOIN_REQUEST_ACCOUNT_UNAVAILABLE: [409, 'The person who asked to join no longer has an active account.'],
+  PHONE_BELONGS_TO_ANOTHER_MEMBER: [409, 'Another member account already uses this phone in your gym.'],
+  PHONE_BELONGS_TO_ANOTHER_TRAINER: [409, 'Another trainer account already uses this phone in your gym.'],
+  TRAINER_CODE_UNAVAILABLE: [503, 'A trainer code could not be made right now. Try again.'],
+  MEMBER_PHONE_NOT_MOBILE: [409, 'This member\'s phone is not a 10-digit Indian mobile, so no code can be sent.'],
 };
 
 function errorHandler(error, req, res, next) {

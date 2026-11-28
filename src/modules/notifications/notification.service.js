@@ -15,7 +15,7 @@ const name = (member) => `${member.firstName} ${member.lastName}`.trim();
  * until the owner has opened the centre while that key was listed.
  */
 // Access is checked by overviewService.allRows, which every request calls first.
-function createNotificationService({ overviewService, Lead, PaymentClaim, MemberProfile, NotificationSeen,
+function createNotificationService({ overviewService, Lead, PaymentClaim, MemberProfile, NotificationSeen, JoinRequest,
   clock = () => new Date() }) {
   async function items(auth, authorization) {
     const { calendar, rows } = await overviewService.allRows(auth, authorization);
@@ -86,6 +86,13 @@ function createNotificationService({ overviewService, Lead, PaymentClaim, Member
           title: `${who.name} reported a UPI payment`, detail: 'Check your UPI app, then confirm or reject.',
           amountPaise: claim.amountPaise, date: label(claim.createdAt), member: who, claimId: String(claim._id) });
       }
+    }
+    // People asking to join from the app.
+    const joins = JoinRequest ? await JoinRequest.find({ gymId, status: 'pending' }).sort({ createdAt: -1 }).limit(50).lean() : [];
+    for (const join of joins) {
+      list.push({ key: `join:${join._id}`, kind: 'join', severity: 'high',
+        title: `${join.name} wants to join as a ${join.role}`, detail: 'Approve or reject in Join requests.',
+        date: label(join.createdAt), joinRequestId: String(join._id) });
     }
     const rank = { high: 0, medium: 1, low: 2 };
     list.sort((a, b) => rank[a.severity] - rank[b.severity] || a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title));

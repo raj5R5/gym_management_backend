@@ -12,6 +12,7 @@ function pick(value, fields) { return value ? Object.fromEntries(fields.filter((
 const addressFields = ['line1', 'line2', 'city', 'state', 'postalCode', 'countryCode'];
 function profileDto(member) {
   return { member: { ...photoFields(member), id: String(member._id), ...pick(member, ['memberCode', 'firstName', 'lastName', 'phone', 'status', 'gender', 'createdAt', 'updatedAt']),
+    phoneVerified: Boolean(member.phoneVerifiedAt),
     dateOfBirth: member.dateOfBirth?.toISOString().slice(0, 10),
     address: pick(member.address, addressFields), emergencyContact: pick(member.emergencyContact, ['name', 'phone', 'relationship']) } };
 }

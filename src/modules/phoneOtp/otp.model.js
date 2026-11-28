@@ -1,12 +1,13 @@
 const { Schema } = require('mongoose');
 
-const purposes = ['signin', 'confirm', 'phone-change'];
+const purposes = ['signin', 'confirm', 'phone-change', 'member-phone'];
 
 // One pending code per phone and purpose. Kept until the hourly send window ends.
 const otpSchema = new Schema({
   phoneKey: { type: String, required: true, match: /^[6-9][0-9]{9}$/ },
   purpose: { type: String, enum: purposes, required: true },
-  // Set when the code belongs to a signed-in account (confirm, phone-change).
+  // Set when the code belongs to a signed-in account (confirm, phone-change),
+  // or to the member whose phone the owner is checking (member-phone).
   userId: { type: Schema.Types.ObjectId },
   provider: { type: String, required: true, maxlength: 40 },
   // Only for providers where this server makes the code; never the code itself.

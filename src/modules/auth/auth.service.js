@@ -19,15 +19,16 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
   async function identity(user) {
     const grants = await GymAccess.find({ userId: user._id, status: 'active' }).lean();
     const gyms = await Gym.find({ _id: { $in: grants.map((grant) => grant.gymId) }, status: 'active' })
-      .select('_id').lean();
+      .select('_id name').lean();
     const active = new Set(gyms.map((gym) => String(gym._id)));
+    const names = new Map(gyms.map((gym) => [String(gym._id), gym.name]));
     const hasPassword = Boolean(await UserAccount.exists({ _id: user._id, passwordHash: { $exists: true } }));
     return {
       user: { id: String(user._id), email: user.email ?? null, displayName: user.displayName, status: user.status,
         emailVerified: Boolean(user.email && user.emailVerifiedAt),
         phone: user.phoneVerifiedAt ? user.phone : null, phoneVerified: Boolean(user.phoneVerifiedAt), hasPassword },
       gymAccess: grants.filter((grant) => active.has(String(grant.gymId))).map((grant) => ({
-        id: String(grant._id), gymId: String(grant.gymId), role: grant.role, status: grant.status,
+        id: String(grant._id), gymId: String(grant.gymId), gymName: names.get(String(grant.gymId)), role: grant.role, status: grant.status,
       })),
     };
   }
@@ -74,13 +75,14 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
       return startSession(user, client, audit);
     },
     /** Signs in the account with this verified phone; null when there is none. */
-    async signInVerifiedPhone(phoneKey, client, audit) {
+    async signInVerifiedPhone(phoneKey, client, audit, beforeSession) {
       const user = await UserAccount.findOne({ phoneKey, phoneVerifiedAt: { $exists: true } }).lean();
       if (!user) return null;
       if (user.status !== 'active') {
         securityEvent('auth.login', 'failure', audit, { reason: 'inactive' });
         throw denied('INVALID_CREDENTIALS');
       }
+      await beforeSession?.(user._id);
       return startSession(user, client, audit);
     },
     startSession,

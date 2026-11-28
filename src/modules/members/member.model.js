@@ -18,6 +18,8 @@ const schema = new Schema({
   firstName: { ...text(80), required: true }, lastName: { ...text(80), required: true }, phone,
   // Unique per gym (see member.phone.js); older members may lack it until backfilled.
   phoneKey: { type: String, match: /^[0-9]{7,15}$/ },
+  // Set when the member read back an SMS code sent to this phone.
+  phoneVerifiedAt: { type: Date },
   dateOfBirth: { type: Date, validate: (value) => value <= new Date()
     && value.getUTCHours() === 0 && value.getUTCMinutes() === 0 && value.getUTCSeconds() === 0 && value.getUTCMilliseconds() === 0 },
   gender: { type: String, enum: genders }, address, emergencyContact,
@@ -30,6 +32,8 @@ const schema = new Schema({
 schema.index({ gymId: 1, memberCode: 1 }, { name: 'member_gym_code' });
 schema.index({ gymId: 1, phoneKey: 1 }, { unique: true, name: 'member_gym_phone_unique',
   partialFilterExpression: { phoneKey: { $type: 'string' } } });
+// Finds a person's member records in every gym when they sign in by phone.
+schema.index({ phoneKey: 1 }, { name: 'member_phone' });
 schema.index({ gymId: 1, status: 1, createdAt: -1, _id: -1 }, { name: 'member_gym_status_list' });
 schema.index({ gymId: 1, createdAt: -1, _id: -1 }, { name: 'member_gym_list' });
 function getMemberProfileModel(connection) {

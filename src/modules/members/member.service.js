@@ -18,9 +18,15 @@ function memberDto(member) {
   return { ...photoFields(member), id: String(member._id), gymId: String(member.gymId), userId: member.userId ? String(member.userId) : undefined,
     memberCode: member.memberCode,
     firstName: member.firstName, lastName: member.lastName, phone: member.phone,
+    phoneVerified: Boolean(member.phoneVerifiedAt),
     dateOfBirth: member.dateOfBirth ? member.dateOfBirth.toISOString().slice(0, 10) : undefined,
     gender: member.gender, address: member.address, emergencyContact: member.emergencyContact,
     status: member.status, createdAt: member.createdAt, updatedAt: member.updatedAt };
+}
+/** The next M0001-style code. Codes may repeat by design, so a running number is enough. */
+async function nextMemberCode(MemberProfile, gymId, session) {
+  const count = await MemberProfile.countDocuments({ gymId }).session(session ?? null);
+  return `M${String(count + 1).padStart(4, '0')}`;
 }
 function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.db.models.Gym, authorizationService }) {
   async function scope(auth, authorization, allowed) {
@@ -43,11 +49,7 @@ function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.d
     if (taken) fail('DUPLICATE_MEMBER_PHONE', { memberId: String(taken._id),
       name: `${taken.firstName} ${taken.lastName}`, memberCode: taken.memberCode });
   }
-  async function nextCode(gymId, session) {
-    // Codes may repeat by design, so a simple running number is enough.
-    const count = await MemberProfile.countDocuments({ gymId }).session(session ?? null);
-    return `M${String(count + 1).padStart(4, '0')}`;
-  }
+  const nextCode = (gymId, session) => nextMemberCode(MemberProfile, gymId, session);
   async function insert(gymId, data, userId, session) {
     if (data.dateOfBirth) requireAdultMember(data.dateOfBirth, (await gymCalendar(Gym, gymId, new Date(), session)).label);
     const phoneKey = memberPhoneKey(data.phone);
@@ -118,6 +120,8 @@ function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.d
       if (data.phone) {
         set.phoneKey = memberPhoneKey(data.phone);
         await requireFreePhone(gymId, set.phoneKey, undefined, previous._id);
+        // A different number has not been verified.
+        if (set.phoneKey !== previous.phoneKey) unset.phoneVerifiedAt = '';
       }
       const member = await MemberProfile.findOneAndUpdate({ _id: memberId, gymId },
         { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) },
@@ -127,4 +131,4 @@ function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.d
     },
   };
 }
-module.exports = { createMemberService };
+module.exports = { createMemberService, nextMemberCode };
