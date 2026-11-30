@@ -8,14 +8,15 @@ const DEAD = new Set(['messaging/registration-token-not-registered', 'messaging/
  * Sends through Firebase Cloud Messaging with the project's service account.
  * The credential file lives outside the project; its contents are never logged.
  */
-function createFcmSender({ credentialsFile, logger, admin = require('firebase-admin') }) {
+function createFcmSender({ credentialsFile, logger,
+  firebaseApp = require('firebase-admin/app'), firebaseMessaging = require('firebase-admin/messaging') }) {
   let messaging;
   function client() {
     if (messaging) return messaging;
     const credential = JSON.parse(readFileSync(credentialsFile, 'utf8'));
-    const app = admin.apps.find((existing) => existing?.name === 'muscledesk')
-      ?? admin.initializeApp({ credential: admin.credential.cert(credential) }, 'muscledesk');
-    messaging = admin.messaging(app);
+    const app = firebaseApp.getApps().find((existing) => existing.name === 'muscledesk')
+      ?? firebaseApp.initializeApp({ credential: firebaseApp.cert(credential) }, 'muscledesk');
+    messaging = firebaseMessaging.getMessaging(app);
     return messaging;
   }
   return {

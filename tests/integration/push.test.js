@@ -165,19 +165,26 @@ test('Firebase is used with the service account file and reports dead tokens', a
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'push-')), 'firebase.json');
   fs.writeFileSync(file, JSON.stringify({ project_id: 'demo', client_email: 'x@demo.iam.gserviceaccount.com', private_key: 'k' }));
   const calls = [];
-  const admin = {
-    apps: [],
-    credential: { cert: (json) => ({ project: json.project_id }) },
-    initializeApp(options, name) { calls.push(['init', options.credential.project, name]); return { name }; },
-    messaging: () => ({ async sendEachForMulticast(message) {
-      calls.push(['send', message.fids.length, message.android.notification.channelId]);
-      return { successCount: 1, failureCount: 1, responses: [{ success: true }, { success: false, error: { code: 'messaging/registration-token-not-registered' } }] };
-    } }),
+  // Shaped like firebase-admin 14's modular API ('firebase-admin/app' and '/messaging').
+  const apps = [];
+  const firebaseApp = {
+    getApps: () => apps,
+    cert: (json) => ({ project: json.project_id }),
+    initializeApp(options, name) { calls.push(['init', options.credential.project, name]); const app = { name }; apps.push(app); return app; },
   };
-  const fcm = createFcmSender({ credentialsFile: file, admin });
+  const firebaseMessaging = { getMessaging: () => ({ async sendEachForMulticast(message) {
+    calls.push(['send', message.fids.length, message.android.notification.channelId]);
+    return { successCount: 1, failureCount: 1, responses: [{ success: true }, { success: false, error: { code: 'messaging/registration-token-not-registered' } }] };
+  } }) };
+  const fcm = createFcmSender({ credentialsFile: file, firebaseApp, firebaseMessaging });
   assert.deepEqual(await fcm.send([token(1), token(2)], { title: 'T', body: 'B' }),
     { dead: [token(2)], sent: 1, failed: 1, codes: ['messaging/registration-token-not-registered'] });
   assert.deepEqual(calls, [['init', 'demo', 'muscledesk'], ['send', 2, 'muscledesk_alerts']]);
+  // The real library has exactly the functions the sender calls.
+  const real = { app: require('firebase-admin/app'), messaging: require('firebase-admin/messaging') };
+  for (const name of ['getApps', 'initializeApp', 'cert']) assert.equal(typeof real.app[name], 'function', name);
+  assert.equal(typeof real.messaging.getMessaging, 'function');
+  assert.equal(typeof real.messaging.Messaging.prototype.sendEachForMulticast, 'function');
 });
 
 test('settings: Firebase pushes need the credentials file path', () => {
