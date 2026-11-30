@@ -17,7 +17,8 @@ const address = z.strictObject({ line1: text(200), line2: text(200).optional(), 
   state: text(100).optional(), postalCode: text(20).optional(), countryCode: z.string().regex(/^[A-Z]{2}$/) });
 const emergencyContact = z.strictObject({ name: text(120), phone, relationship: text(80).optional() });
 const mutable = {
-  firstName: text(80), lastName: text(80), phone,
+  // Last name is optional; null on an update removes it.
+  firstName: text(80), lastName: text(80).nullable().optional(), phone,
   dateOfBirth: dateOfBirth.nullable().optional(),
   gender: z.enum(genders).nullable().optional(), address: address.nullable().optional(),
   emergencyContact: emergencyContact.nullable().optional(), status: z.enum(statuses),

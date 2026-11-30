@@ -15,7 +15,8 @@ const schema = new Schema({
   branchId: { type: Schema.Types.ObjectId },
   memberCode: { type: String, required: true, trim: true, uppercase: true,
     match: /^[A-Z0-9][A-Z0-9_-]{1,31}$/, immutable: true },
-  firstName: { ...text(80), required: true }, lastName: { ...text(80), required: true }, phone,
+  // Last name is optional: many gyms record only a first name.
+  firstName: { ...text(80), required: true }, lastName: text(80), phone,
   // Unique per gym (see member.phone.js); older members may lack it until backfilled.
   phoneKey: { type: String, match: /^[0-9]{7,15}$/ },
   // Set when the member read back an SMS code sent to this phone.

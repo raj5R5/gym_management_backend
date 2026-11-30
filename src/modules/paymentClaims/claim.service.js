@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 const { Types } = require('mongoose');
 const { gymCalendar } = require('../gymDashboard/dashboard.period');
 const { objectId } = require('../gyms/gym.validation');
@@ -75,7 +76,7 @@ function createPaymentClaimService({ Gym, PaymentClaim, MemberSubscription, Paym
       return rows.map((row) => {
         const m = people.get(String(row.memberId));
         return { ...dto(row), planName: plans.get(String(row.subscriptionId)) ?? null,
-          member: m ? { id: String(m._id), memberCode: m.memberCode, name: `${m.firstName} ${m.lastName}`, phone: m.phone } : null };
+          member: m ? { id: String(m._id), memberCode: m.memberCode, name: personName(m), phone: m.phone } : null };
       });
     },
     async confirm(auth, authorization, claimId) {

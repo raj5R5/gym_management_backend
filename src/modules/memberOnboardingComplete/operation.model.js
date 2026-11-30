@@ -5,7 +5,7 @@ const options = { _id: false, strict: 'throw' };
 const id = { type: String, required: true, match: /^[a-f0-9]{24}$/ };
 const money = { type: Number, required: true, min: 0, max: MAX_PRICE_PAISE, validate: Number.isSafeInteger };
 const member = new Schema({ id, gymId: id, branchId: String, memberCode: { type: String, required: true },
-  firstName: { type: String, required: true }, lastName: { type: String, required: true },
+  firstName: { type: String, required: true }, lastName: { type: String },
   status: { type: String, required: true, enum: ['active'] } }, options);
 const subscription = new Schema({ id, membershipPlanId: id, planNameSnapshot: { type: String, required: true },
   durationDaysSnapshot: { type: Number, required: true }, pricePaiseSnapshot: money,

@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 /**
  * Report builders. Each `build` returns additive raw figures for one gym, so
  * branches can be merged by `mergeReports`; `finalize` then derives rates,
@@ -21,7 +22,7 @@ function tooLarge(rows) {
   if (rows.length > MAX_ROWS) { const error = new Error('Report too large.'); error.code = 'REPORT_TOO_LARGE'; throw error; }
   return rows;
 }
-const person = (member, branch) => ({ id: String(member._id), name: `${member.firstName} ${member.lastName}`,
+const person = (member, branch) => ({ id: String(member._id), name: personName(member),
   memberCode: member.memberCode, phone: member.phone ?? null, branch });
 
 /** Month keys ('YYYY-MM') covering [from, to]. */
@@ -299,7 +300,7 @@ const reports = {
       const clientsBy = new Map(packages.map((row) => [String(row._id), row.clients.length])); const assignedBy = of(assignments);
       const rows = trainers.map((trainer) => {
         const id = String(trainer._id);
-        return { key: id, name: `${trainer.firstName} ${trainer.lastName}`, trainerCode: trainer.trainerCode, branch,
+        return { key: id, name: personName(trainer), trainerCode: trainer.trainerCode, branch,
           active: trainer.status === 'active' ? 1 : 0, sessions: sessionsBy.get(id) ?? 0, ptCollectedPaise: amountBy.get(id) ?? 0,
           commissionPaise: commissionBy.get(id) ?? 0, ptClients: clientsBy.get(id) ?? 0, assignedMembers: assignedBy.get(id) ?? 0 };
       }).filter((row) => row.active || row.sessions || row.ptCollectedPaise);

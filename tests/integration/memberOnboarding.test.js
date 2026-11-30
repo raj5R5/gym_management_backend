@@ -108,7 +108,7 @@ test('admin and trainer cannot select an unauthorized gym', async () => {
 });
 test('required fields, lengths and formats reuse existing member validation', async () => {
   const token = await login();
-  for (const field of ['firstName', 'lastName', 'phone']) {
+  for (const field of ['firstName', 'phone']) {
     const body = input(); delete body[field]; error(await send('post', onboarding(), token, body), 400, 'VALIDATION_ERROR');
   }
   for (const changes of [{ memberCode: 'x' }, { memberCode: 'invalid space' }, { memberCode: 'x'.repeat(33) }, { firstName: ' ' },
@@ -117,6 +117,15 @@ test('required fields, lengths and formats reuse existing member validation', as
     { gender: 'unknown' }, { address: { line1: 'Home', city: 'City', countryCode: 'in' } }, { emergencyContact: { name: 'Pat', phone: 'bad' } }])
     error(await send('post', onboarding(), token, input(changes)), 400, 'VALIDATION_ERROR');
   assert.equal(await models.MemberProfile.countDocuments(), 0);
+});
+test('a member can have only a first name; null removes a last name later', async () => {
+  const token = await login(); const body = input(); delete body.lastName;
+  const created = await send('post', onboarding(), token, body);
+  assert.equal(created.status, 201, JSON.stringify(created.body)); assert.equal(created.body.data.lastName, undefined);
+  const named = await send('patch', `${path()}/${created.body.data.id}`, token, { lastName: 'River' });
+  assert.equal(named.body.data.lastName, 'River');
+  const cleared = await send('patch', `${path()}/${created.body.data.id}`, token, { lastName: null });
+  assert.equal(cleared.status, 200); assert.equal(cleared.body.data.lastName, undefined);
 });
 test('optional fields and active branch return existing safe member DTO', async () => {
   const token = await login(); const response = await send('post', onboarding(), token, input({ memberCode: ' gym001 ',

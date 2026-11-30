@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 const { Types } = require('mongoose');
 const { objectId } = require('../gyms/gym.validation');
 const { gymCalendar } = require('../gymDashboard/dashboard.period');
@@ -67,7 +68,7 @@ function createReceiptService({ Gym, MemberProfile, MemberSubscription, Payment,
         address: address ? [address.line1, address.line2, address.city, address.state, address.postalCode]
           .filter(Boolean).join(', ') : null },
       member: { id: String(payment.memberId), memberCode: member.memberCode,
-        name: `${member.firstName} ${member.lastName}`, phone: member.phone },
+        name: personName(member), phone: member.phone },
       payment: { id: String(payment._id), amountPaise: payment.amountPaise, method: payment.paymentMethod,
         reference: payment.transactionReference ?? null, paidAt: payment.paidAt.toISOString() },
       // Balances are as of now, so a later instalment shows on its own receipt.

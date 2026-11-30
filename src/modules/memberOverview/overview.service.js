@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 const { Types } = require('mongoose');
 const { gymCalendar } = require('../gymDashboard/dashboard.period');
 const { photoFields } = require('../memberPhotos/photo.dto');
@@ -70,7 +71,7 @@ function matches(row, filter) {
   }
 }
 
-const byName = (a, b) => `${a.member.firstName} ${a.member.lastName}`.localeCompare(`${b.member.firstName} ${b.member.lastName}`, 'en', { sensitivity: 'base' })
+const byName = (a, b) => personName(a.member).localeCompare(personName(b.member), 'en', { sensitivity: 'base' })
   || a.member.id.localeCompare(b.member.id);
 const sorters = {
   expiring: (a, b) => a.membership.daysLeft - b.membership.daysLeft || byName(a, b),
@@ -128,7 +129,7 @@ function createMemberOverviewService({ Gym, MemberProfile, MemberSubscription, P
 
     const needle = search?.toLowerCase();
     const selected = rows.filter((row) => matches(row, filter) && (!needle
-      || [row.member.memberCode, row.member.firstName, row.member.lastName, `${row.member.firstName} ${row.member.lastName}`, row.member.phone]
+      || [row.member.memberCode, row.member.firstName, row.member.lastName, personName(row.member), row.member.phone]
         .some((value) => value?.toLowerCase().includes(needle))))
       .sort(sorters[filter] ?? byName);
     return { calendar: { timezone: calendar.timezone, today: calendar.label }, counts, duesTotalPaise, filter,

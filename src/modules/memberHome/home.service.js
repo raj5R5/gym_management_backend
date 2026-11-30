@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 const { Types } = require('mongoose');
 const { gymCalendar } = require('../gymDashboard/dashboard.period');
 const { classify } = require('../memberOverview/overview.service');
@@ -46,7 +47,7 @@ function createMemberHomeService({ Gym, MemberSubscription, Payment, MemberVisit
       const { membership, balancePaise, dueSubscriptionId } = classify(subscriptions,
         new Map(paid.map((row) => [String(row._id), row.amount])), today);
       const trainers = new Map((await TrainerProfile.find({ gymId, _id: { $in: packages.map((pkg) => pkg.trainerId) } })
-        .select('firstName lastName').lean()).map((t) => [String(t._id), `${t.firstName} ${t.lastName}`]));
+        .select('firstName lastName').lean()).map((t) => [String(t._id), personName(t)]));
       const days = visits.map((visit) => visit.visitDate);
       const monthStart = `${calendar.label.slice(0, 7)}-01`;
       const address = gym?.settings?.address;

@@ -7,7 +7,8 @@ function fail(code) { const error = new Error('Join request failed.'); error.cod
 const newCode = () => Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
 function splitName(name) {
   const parts = name.trim().split(/\s+/);
-  return { firstName: parts[0].slice(0, 80), lastName: (parts.slice(1).join(' ') || '.').slice(0, 80) };
+  const lastName = parts.slice(1).join(' ').slice(0, 80);
+  return { firstName: parts[0].slice(0, 80), ...(lastName ? { lastName } : {}) };
 }
 function dto(request, gymName) {
   return { id: String(request._id), gymId: String(request.gymId), ...(gymName ? { gymName } : {}),
@@ -73,7 +74,8 @@ function createJoinService({ JoinRequest, UserAccount, GymAccess, Gym, MemberPro
     for (let offset = 1; offset <= 20; offset += 1) {
       const trainerCode = `T${String(count + offset).padStart(4, '0')}`;
       if (await TrainerProfile.exists({ gymId, trainerCode }).session(session)) continue;
-      const [created] = await TrainerProfile.create([{ gymId, ...splitName(name), phone: user.phone, trainerCode,
+      // Trainers still need a last name; '.' is never shown (see member.name.js).
+      const [created] = await TrainerProfile.create([{ gymId, lastName: '.', ...splitName(name), phone: user.phone, trainerCode,
         status: 'active', userId: user._id }], { session });
       return created._id;
     }

@@ -1,3 +1,4 @@
+const { personName } = require('./member.name');
 const { gymCalendar } = require('../gymDashboard/dashboard.period');
 const { requireAdultMember } = require('./member.age');
 const { photoFields } = require('../memberPhotos/photo.dto');
@@ -48,7 +49,7 @@ function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.d
     const taken = await MemberProfile.findOne({ gymId, phoneKey, ...(exceptId ? { _id: { $ne: exceptId } } : {}) })
       .select('_id firstName lastName memberCode').session(session ?? null).lean();
     if (taken) fail('DUPLICATE_MEMBER_PHONE', { memberId: String(taken._id),
-      name: `${taken.firstName} ${taken.lastName}`, memberCode: taken.memberCode });
+      name: personName(taken), memberCode: taken.memberCode });
   }
   const nextCode = (gymId, session) => nextMemberCode(MemberProfile, gymId, session);
   async function insert(gymId, data, userId, session) {

@@ -235,3 +235,10 @@ test('a check never verifies a number in another gym, after it expires, or a num
   await models.GymAccess.create({ userId: trainer.user.id, gymId: gym._id, role: 'trainer', status: 'active' });
   assert.equal((await post(checks, { phone: '9123456780' }, (await phoneSignIn('9000000001')).accessToken)).status, 403);
 });
+
+test('names are shown without an empty or placeholder last name', () => {
+  const { personName } = require('../../src/modules/members/member.name');
+  assert.equal(personName({ firstName: 'Ravi' }), 'Ravi');
+  assert.equal(personName({ firstName: 'Ravi', lastName: '.' }), 'Ravi');
+  assert.equal(personName({ firstName: ' Ravi ', lastName: 'Kumar' }), 'Ravi Kumar');
+});

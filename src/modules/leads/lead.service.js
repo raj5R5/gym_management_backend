@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 const { Types } = require('mongoose');
 const { gymCalendar } = require('../gymDashboard/dashboard.period');
 const { objectId } = require('../gyms/gym.validation');
@@ -45,7 +46,7 @@ function createLeadService({ Gym, Lead, MemberProfile, MembershipPlan, authoriza
     if (!unique.length) return new Map();
     const members = await MemberProfile.find({ gymId, _id: { $in: unique } }).select('firstName lastName memberCode').lean();
     return new Map(members.map((member) => [String(member._id),
-      { id: String(member._id), name: `${member.firstName} ${member.lastName}`, memberCode: member.memberCode }]));
+      { id: String(member._id), name: personName(member), memberCode: member.memberCode }]));
   }
   function dto(lead, people, now) {
     const due = OPEN.includes(lead.status) && lead.nextFollowUpOn && lead.nextFollowUpOn <= now;

@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 const { Types } = require('mongoose');
 const { matches, nextBirthday } = require('../memberOverview/overview.service');
 const { OPEN } = require('../leads/lead.model');
@@ -7,7 +8,7 @@ const RECENTLY_EXPIRED_DAYS = 7;
 const MAX_ITEMS = 300;
 
 const label = (date) => date.toISOString().slice(0, 10);
-const name = (member) => `${member.firstName} ${member.lastName}`.trim();
+const name = (member) => personName(member).trim();
 
 /**
  * The owner's notification centre: what needs attention in the gym today,

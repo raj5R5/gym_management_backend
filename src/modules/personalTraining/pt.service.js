@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 const { Types } = require('mongoose');
 const { gymCalendar, dashboardPeriod } = require('../gymDashboard/dashboard.period');
 const { objectId } = require('../gyms/gym.validation');
@@ -43,9 +44,9 @@ function createPtService({ Gym, PtPackage, PtPayment, PtSession, TrainerCommissi
     ]);
     return {
       members: new Map(members.map((m) => [String(m._id),
-        { id: String(m._id), name: `${m.firstName} ${m.lastName}`, memberCode: m.memberCode, phone: m.phone ?? null }])),
+        { id: String(m._id), name: personName(m), memberCode: m.memberCode, phone: m.phone ?? null }])),
       trainers: new Map(trainers.map((t) => [String(t._id),
-        { id: String(t._id), name: `${t.firstName} ${t.lastName}`, trainerCode: t.trainerCode }])),
+        { id: String(t._id), name: personName(t), trainerCode: t.trainerCode }])),
     };
   }
   function dto(pkg, names, viewer, today) {
@@ -196,7 +197,7 @@ function createPtService({ Gym, PtPackage, PtPayment, PtSession, TrainerCommissi
           .select('firstName lastName trainerCode').limit(500).lean(),
         TrainerCommissionRate.find({ gymId: viewer.gymId }).lean()]);
       const byTrainer = new Map(rates.map((rate) => [String(rate.trainerId), rate.percent]));
-      return trainers.map((t) => ({ trainer: { id: String(t._id), name: `${t.firstName} ${t.lastName}`, trainerCode: t.trainerCode },
+      return trainers.map((t) => ({ trainer: { id: String(t._id), name: personName(t), trainerCode: t.trainerCode },
         percent: byTrainer.get(String(t._id)) ?? 0 }));
     },
     async setRate(auth, authorization, trainerId, body) {
@@ -229,7 +230,7 @@ function createPtService({ Gym, PtPackage, PtPayment, PtSession, TrainerCommissi
       const counts = new Map(sessions.map((row) => [String(row._id), row.sessions]));
       const rows = trainers.map((t) => {
         const key = String(t._id); const row = money.get(key);
-        return { trainer: { id: key, name: `${t.firstName} ${t.lastName}`, trainerCode: t.trainerCode },
+        return { trainer: { id: key, name: personName(t), trainerCode: t.trainerCode },
           collectedPaise: row?.collectedPaise ?? 0, commissionPaise: row?.commissionPaise ?? 0,
           payments: row?.payments ?? 0, sessions: counts.get(key) ?? 0, active: t.status === 'active' };
       }).filter((row) => row.active || row.payments || row.sessions)

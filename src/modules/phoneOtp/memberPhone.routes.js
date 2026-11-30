@@ -1,3 +1,4 @@
+const { personName } = require('../members/member.name');
 const { Router } = require('express');
 const { z } = require('zod');
 const authenticate = require('../../middleware/authenticate');
@@ -71,7 +72,7 @@ function createPhoneCheckRouter({ otpService, MemberProfile, PhoneCheck, authSer
       .select('_id firstName lastName memberCode').lean();
     if (taken) {
       const error = new Error('Member phone check failed.'); error.code = 'DUPLICATE_MEMBER_PHONE';
-      error.details = { memberId: String(taken._id), name: `${taken.firstName} ${taken.lastName}`, memberCode: taken.memberCode };
+      error.details = { memberId: String(taken._id), name: personName(taken), memberCode: taken.memberCode };
       throw error;
     }
     send(req, res, await otpService.request({ phoneKey, purpose: 'new-member-phone', userId: req.authorization.gymId }));
