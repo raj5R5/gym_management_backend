@@ -21,9 +21,10 @@ function createPushDeviceRouter(service, authService) {
     if (!service.enabled) {
       const error = new Error('Push notifications are off.'); error.code = 'PUSH_UNAVAILABLE'; throw error;
     }
-    const sent = await service.sendToUsers([req.auth.user._id], { title: 'MuscleDesk',
+    const result = await service.deliver([req.auth.user._id], { title: 'MuscleDesk',
       body: 'Notifications are working on this phone.', data: { kind: 'test', route: '/home' } });
-    send(req, res, { sent });
+    // phones: registered; sent: accepted by Firebase; codes: why the rest failed.
+    send(req, res, { sent: result.sent, phones: result.phones, failed: result.failed, codes: result.codes });
   });
   router.post('/push-devices/remove', authLimiter(30), auth, validate({ body: remove }), async (req, res) =>
     send(req, res, await service.unregister(req.auth.user._id, req.validated.body.token)));

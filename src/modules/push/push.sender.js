@@ -29,11 +29,15 @@ function createFcmSender({ credentialsFile, logger, admin = require('firebase-ad
         android: { priority: 'high', notification: { channelId: 'muscledesk_alerts' } },
       });
       const dead = [];
+      const codes = new Set();
       response.responses.forEach((result, index) => {
-        if (!result.success && DEAD.has(result.error?.code)) dead.push(tokens[index]);
+        if (result.success) return;
+        codes.add(result.error?.code ?? 'unknown');
+        if (DEAD.has(result.error?.code)) dead.push(tokens[index]);
       });
-      if (response.failureCount > dead.length) logger?.warn({ failed: response.failureCount - dead.length }, 'Some pushes failed');
-      return dead;
+      // Firebase's error codes say why; they contain no IDs or message text.
+      if (response.failureCount) logger?.warn({ failed: response.failureCount, codes: [...codes] }, 'Some pushes failed');
+      return { dead, sent: response.successCount, failed: response.failureCount, codes: [...codes] };
     },
   };
 }

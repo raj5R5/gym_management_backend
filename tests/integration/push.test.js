@@ -171,11 +171,12 @@ test('Firebase is used with the service account file and reports dead tokens', a
     initializeApp(options, name) { calls.push(['init', options.credential.project, name]); return { name }; },
     messaging: () => ({ async sendEachForMulticast(message) {
       calls.push(['send', message.fids.length, message.android.notification.channelId]);
-      return { failureCount: 1, responses: [{ success: true }, { success: false, error: { code: 'messaging/registration-token-not-registered' } }] };
+      return { successCount: 1, failureCount: 1, responses: [{ success: true }, { success: false, error: { code: 'messaging/registration-token-not-registered' } }] };
     } }),
   };
   const fcm = createFcmSender({ credentialsFile: file, admin });
-  assert.deepEqual(await fcm.send([token(1), token(2)], { title: 'T', body: 'B' }), [token(2)]);
+  assert.deepEqual(await fcm.send([token(1), token(2)], { title: 'T', body: 'B' }),
+    { dead: [token(2)], sent: 1, failed: 1, codes: ['messaging/registration-token-not-registered'] });
   assert.deepEqual(calls, [['init', 'demo', 'muscledesk'], ['send', 2, 'muscledesk_alerts']]);
 });
 
@@ -188,11 +189,17 @@ test('settings: Firebase pushes need the credentials file path', () => {
 
 test('a test notification goes only to the signed-in account\'s phones', async () => {
   const bearer = await ownerToken();
-  assert.deepEqual((await post('/api/v1/account/push-devices/test', {}, bearer)).body.data, { sent: 0 });
+  assert.deepEqual((await post('/api/v1/account/push-devices/test', {}, bearer)).body.data,
+    { sent: 0, phones: 0, failed: 0, codes: [] });
   await post('/api/v1/account/push-devices', { token: token(1), platform: 'android' }, bearer);
   const someone = await phoneAccount('9123456780');
   await post('/api/v1/account/push-devices', { token: token(2), platform: 'android' }, someone.accessToken);
-  assert.deepEqual((await post('/api/v1/account/push-devices/test', {}, bearer)).body.data, { sent: 1 });
+  assert.deepEqual((await post('/api/v1/account/push-devices/test', {}, bearer)).body.data,
+    { sent: 1, phones: 1, failed: 0, codes: [] });
+  failSends = true;
+  const broken = (await post('/api/v1/account/push-devices/test', {}, bearer)).body.data;
+  assert.equal(broken.phones, 1); assert.equal(broken.sent, 0); assert.deepEqual(broken.codes, ['Error']);
+  failSends = false;
   assert.deepEqual(sent.at(-1).tokens, [token(1)]);
   assert.equal(sent.at(-1).body, 'Notifications are working on this phone.');
   app = createApp({ config, database, recoveryDelivery: delivery, otpProvider: otp, pushSender: null });
