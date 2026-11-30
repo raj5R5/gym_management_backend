@@ -44,4 +44,48 @@ function createMemberPhoneRouter({ otpService, MemberProfile, authService, autho
   return router;
 }
 
-module.exports = { createMemberPhoneRouter };
+const CHECK_TTL_MS = 60 * 60 * 1000;
+const checkBody = z.strictObject({ phone: z.string().max(25) });
+const checkConfirm = z.strictObject({ phone: z.string().max(25), code: z.string().regex(/^\d{4,8}$/) });
+
+/**
+ * While adding a member: the member gets an SMS code and reads it back before
+ * the member is saved. Saving that member in this gym within the hour marks
+ * their phone verified (see member.service insert).
+ */
+function createPhoneCheckRouter({ otpService, MemberProfile, PhoneCheck, authService, authorization }) {
+  const router = Router({ mergeParams: true });
+  router.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+  const guard = (body) => [authenticate(authService), validate({ params: z.strictObject({ gymId: objectId }), body }),
+    authorization.requireGymAccess, authorization.requireRoles('admin')];
+  const send = (req, res, data) => res.json({ success: true, data, meta: { requestId: req.id } });
+  function mobile(phone) {
+    const key = indianMobileKey(phone);
+    if (!key) fail('MEMBER_PHONE_NOT_MOBILE');
+    return key;
+  }
+  router.post('/', authLimiter(20), ...guard(checkBody), async (req, res) => {
+    const phoneKey = mobile(req.validated.body.phone);
+    // Say so before an SMS is sent for a number this gym already has.
+    const taken = await MemberProfile.findOne({ gymId: req.authorization.gymId, phoneKey })
+      .select('_id firstName lastName memberCode').lean();
+    if (taken) {
+      const error = new Error('Member phone check failed.'); error.code = 'DUPLICATE_MEMBER_PHONE';
+      error.details = { memberId: String(taken._id), name: `${taken.firstName} ${taken.lastName}`, memberCode: taken.memberCode };
+      throw error;
+    }
+    send(req, res, await otpService.request({ phoneKey, purpose: 'new-member-phone', userId: req.authorization.gymId }));
+  });
+  router.post('/confirm', authLimiter(30), ...guard(checkConfirm), async (req, res) => {
+    const phoneKey = mobile(req.validated.body.phone);
+    const gymId = req.authorization.gymId;
+    await otpService.verify({ phoneKey, purpose: 'new-member-phone', code: req.validated.body.code, userId: gymId });
+    const now = new Date();
+    await PhoneCheck.updateOne({ gymId, phoneKey },
+      { $set: { verifiedAt: now, expiresAt: new Date(now.getTime() + CHECK_TTL_MS) } }, { upsert: true });
+    send(req, res, { phoneVerified: true });
+  });
+  return router;
+}
+
+module.exports = { createMemberPhoneRouter, createPhoneCheckRouter };

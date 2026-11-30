@@ -106,8 +106,8 @@ const { createAuthRouter } = require('./modules/auth/auth.routes');
 const { createPhoneAuthRouter, createAccountPhoneRouter } = require('./modules/phoneOtp/otp.routes');
 const { createPhoneOtpService } = require('./modules/phoneOtp/otp.service');
 const { createOtpProvider } = require('./modules/phoneOtp/otp.provider');
-const { getPhoneOtpModel, getPhoneSignupTicketModel } = require('./modules/phoneOtp/otp.model');
-const { createMemberPhoneRouter } = require('./modules/phoneOtp/memberPhone.routes');
+const { getPhoneOtpModel, getPhoneSignupTicketModel, getPhoneCheckModel } = require('./modules/phoneOtp/otp.model');
+const { createMemberPhoneRouter, createPhoneCheckRouter } = require('./modules/phoneOtp/memberPhone.routes');
 const { getJoinRequestModel } = require('./modules/gymJoin/join.model');
 const { createProfileLinker } = require('./modules/gymJoin/link.service');
 const { createJoinService } = require('./modules/gymJoin/join.service');
@@ -309,6 +309,9 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     mountRouter('/api/v1/gyms/:gymId/members/:memberId/phone-verification', createMemberPhoneRouter({ otpService,
       MemberProfile: getMemberProfileModel(database.connection), authService,
       authorization: createAuthorizationMiddleware(authorizationService) }));
+    mountRouter('/api/v1/gyms/:gymId/phone-checks', createPhoneCheckRouter({ otpService,
+      MemberProfile: getMemberProfileModel(database.connection), PhoneCheck: getPhoneCheckModel(database.connection),
+      authService, authorization: createAuthorizationMiddleware(authorizationService) }));
     const visitService = createMemberVisitService({ Gym: getGymModel(database.connection),
       MemberProfile: getMemberProfileModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
       Payment: getPaymentModel(database.connection), MemberVisit: getMemberVisitModel(database.connection),
@@ -350,7 +353,8 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     mountRouter('/api/v1/gyms/:gymId/members', createMemberSummaryRouter(summaryService, authService,
       createAuthorizationMiddleware(authorizationService)));
     const memberService = createMemberService({ MemberProfile: getMemberProfileModel(database.connection),
-      UserAccount: getUserAccountModel(database.connection), authorizationService });
+      UserAccount: getUserAccountModel(database.connection), authorizationService,
+      PhoneCheck: getPhoneCheckModel(database.connection) });
     const memberPhotoService = createPhotoService({ MemberProfile: getMemberProfileModel(database.connection),
       ...photoModels(database.connection), authorizationService, storage: photoStorage ?? createPhotoStorage(config), logger });
     app.locals.memberPhotoService = memberPhotoService;

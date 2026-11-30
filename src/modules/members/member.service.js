@@ -28,7 +28,8 @@ async function nextMemberCode(MemberProfile, gymId, session) {
   const count = await MemberProfile.countDocuments({ gymId }).session(session ?? null);
   return `M${String(count + 1).padStart(4, '0')}`;
 }
-function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.db.models.Gym, authorizationService }) {
+function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.db.models.Gym, authorizationService,
+  PhoneCheck = MemberProfile.db.models.PhoneCheck }) {
   async function scope(auth, authorization, allowed) {
     // Re-resolve server-side access for service callers, never trust a body tenant/role.
     authorizationService.requireRoles(auth, authorization, allowed, authorization?.gymId);
@@ -55,7 +56,11 @@ function createMemberService({ MemberProfile, UserAccount, Gym = MemberProfile.d
     const phoneKey = memberPhoneKey(data.phone);
     await requireFreePhone(gymId, phoneKey, session);
     const memberCode = data.memberCode ?? await nextCode(gymId, session);
-    const record = { ...data, memberCode, phoneKey, gymId, ...(userId ? { userId } : {}) };
+    // Verified by SMS code while the owner was adding them: used up here.
+    const checked = PhoneCheck ? await PhoneCheck.findOneAndDelete({ gymId, phoneKey, expiresAt: { $gt: new Date() } },
+      { session: session ?? null }).lean() : null;
+    const record = { ...data, memberCode, phoneKey, gymId, ...(userId ? { userId } : {}),
+      ...(checked ? { phoneVerifiedAt: checked.verifiedAt } : {}) };
     for (const key of Object.keys(record)) if (record[key] === null) delete record[key];
     const created = session ? (await MemberProfile.create([record], { session }))[0] : await MemberProfile.create(record);
     return memberDto(created.toObject());

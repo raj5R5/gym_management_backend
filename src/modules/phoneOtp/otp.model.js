@@ -1,6 +1,6 @@
 const { Schema } = require('mongoose');
 
-const purposes = ['signin', 'confirm', 'phone-change', 'member-phone'];
+const purposes = ['signin', 'confirm', 'phone-change', 'member-phone', 'new-member-phone'];
 
 // One pending code per phone and purpose. Kept until the hourly send window ends.
 const otpSchema = new Schema({
@@ -32,8 +32,20 @@ const ticketSchema = new Schema({
 ticketSchema.index({ tokenDigest: 1 }, { unique: true, name: 'phone_signup_ticket_unique' });
 ticketSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 3600, name: 'phone_signup_ticket_purge' });
 
+// A phone the owner verified while adding a member, before the member is saved.
+// Saving that member in the same gym within the hour marks the phone verified.
+const phoneCheckSchema = new Schema({
+  gymId: { type: Schema.Types.ObjectId, required: true },
+  phoneKey: { type: String, required: true, match: /^[6-9][0-9]{9}$/ },
+  verifiedAt: { type: Date, required: true },
+  expiresAt: { type: Date, required: true },
+}, { timestamps: true, strict: 'throw', bufferCommands: false, autoCreate: false, autoIndex: false });
+phoneCheckSchema.index({ gymId: 1, phoneKey: 1 }, { unique: true, name: 'phone_check_gym_phone_unique' });
+phoneCheckSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'phone_check_expiry' });
+
+const getPhoneCheckModel = (connection) => connection.models.PhoneCheck || connection.model('PhoneCheck', phoneCheckSchema);
 const getPhoneOtpModel = (connection) => connection.models.PhoneOtp || connection.model('PhoneOtp', otpSchema);
 const getPhoneSignupTicketModel = (connection) => connection.models.PhoneSignupTicket
   || connection.model('PhoneSignupTicket', ticketSchema);
 
-module.exports = { getPhoneOtpModel, getPhoneSignupTicketModel, purposes };
+module.exports = { getPhoneOtpModel, getPhoneSignupTicketModel, getPhoneCheckModel, purposes };

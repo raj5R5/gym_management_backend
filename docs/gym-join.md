@@ -55,6 +55,17 @@ owner's notifications as kind `join`.
 
 ## 3. The owner checks a member's phone
 
+While adding a member (new or existing), before saving:
+`POST /api/v1/gyms/:gymId/phone-checks` `{ phone }` texts the member a code
+(refused with `DUPLICATE_MEMBER_PHONE` before any SMS when the gym already has
+the number); `.../phone-checks/confirm` `{ phone, code }` records a check for
+that gym and number for one hour. Saving a member with that number in that
+gym within the hour (any create path) uses the check up and sets
+`phoneVerifiedAt`. The app lets the owner skip this for a member who is not
+present.
+
+For members saved without a check:
+
 `POST /api/v1/gyms/:gymId/members/:memberId/phone-verification` texts the
 member a code; `.../confirm` `{ code }` marks `phoneVerifiedAt` if the number
 has not changed meanwhile. Editing a member to a different number clears it.

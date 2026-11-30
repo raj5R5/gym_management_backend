@@ -197,3 +197,41 @@ test('the owner checks a member phone with an SMS code; a new number is not veri
   const refused = await post(`/api/v1/gyms/${gym._id}/members/${landline._id}/phone-verification`, {}, bearer);
   assert.equal(refused.body.error.code, 'MEMBER_PHONE_NOT_MOBILE');
 });
+
+test('a phone verified while adding a member is marked verified when the member is saved', async () => {
+  const bearer = await ownerToken();
+  const checks = `/api/v1/gyms/${gym._id}/phone-checks`;
+  assert.equal((await post(checks, { phone: '+91 98765 43210' }, bearer)).status, 200);
+  assert.equal((await post(`${checks}/confirm`, { phone: '9876543210', code: '111111' }, bearer)).body.error.code, 'INVALID_OTP');
+  assert.equal((await post(`${checks}/confirm`, { phone: '9876543210', code: '246810' }, bearer)).body.data.phoneVerified, true);
+  const saved = await request(app).post(`/api/v1/gyms/${gym._id}/member-onboarding/complete`).set('Authorization', `Bearer ${bearer}`)
+    .set('Idempotency-Key', randomBytes(16).toString('hex'))
+    .send({ member: { firstName: 'Ravi', lastName: 'Kumar', phone: '98765 43210' } });
+  assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  const record = await models.MemberProfile.findById(saved.body.data.member.id).lean();
+  assert.ok(record.phoneVerifiedAt);
+  // The check is used up: the next member with another number is not verified by it.
+  assert.equal(await models.PhoneCheck.countDocuments(), 0);
+  const other = await request(app).post(`/api/v1/gyms/${gym._id}/member-onboarding`).set('Authorization', `Bearer ${bearer}`)
+    .send({ firstName: 'Asha', lastName: 'V', phone: '9123456780' });
+  assert.equal(other.body.data.phoneVerified, false);
+});
+
+test('a check never verifies a number in another gym, after it expires, or a number already in the gym', async () => {
+  const bearer = await ownerToken();
+  const checks = `/api/v1/gyms/${gym._id}/phone-checks`;
+  await post(checks, { phone: '9876543210' }, bearer);
+  await post(`${checks}/confirm`, { phone: '9876543210', code: '246810' }, bearer);
+  await models.PhoneCheck.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+  const late = await request(app).post(`/api/v1/gyms/${gym._id}/member-onboarding`).set('Authorization', `Bearer ${bearer}`)
+    .send({ firstName: 'Ravi', lastName: 'Kumar', phone: '9876543210' });
+  assert.equal(late.body.data.phoneVerified, false);
+  // Now the number belongs to a member: refused before any SMS.
+  const taken = await post(checks, { phone: '9876543210' }, bearer);
+  assert.equal(taken.body.error.code, 'DUPLICATE_MEMBER_PHONE');
+  assert.equal(taken.body.error.details.name, 'Ravi Kumar');
+  assert.equal((await post(checks, { phone: '011 2345 6789' }, bearer)).body.error.code, 'MEMBER_PHONE_NOT_MOBILE');
+  const trainer = await phoneSignIn('9000000001');
+  await models.GymAccess.create({ userId: trainer.user.id, gymId: gym._id, role: 'trainer', status: 'active' });
+  assert.equal((await post(checks, { phone: '9123456780' }, (await phoneSignIn('9000000001')).accessToken)).status, 403);
+});

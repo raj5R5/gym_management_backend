@@ -124,6 +124,7 @@ async function startServer({
         database.connection.models.PhoneOtp?.createIndexes(),
         database.connection.models.PhoneSignupTicket?.createIndexes(),
         database.connection.models.JoinRequest?.createIndexes(),
+        database.connection.models.PhoneCheck?.createIndexes(),
       ]);
       await backfillMemberPhoneKeys(database.connection.models.MemberProfile, logger);
       await backfillTrainerPhoneKeys(database.connection.models.TrainerProfile);
