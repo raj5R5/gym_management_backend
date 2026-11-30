@@ -16,6 +16,15 @@ function createPushDeviceRouter(service, authService) {
   const send = (req, res, data) => res.json({ success: true, data, meta: { requestId: req.id } });
   router.post('/push-devices', authLimiter(30), auth, validate({ body: register }), async (req, res) =>
     send(req, res, await service.register(req.auth.user._id, req.validated.body.token, req.validated.body.platform)));
+  // Sends "notifications are working" to the signed-in account's own phones.
+  router.post('/push-devices/test', authLimiter(5), auth, validate({ body: z.strictObject({}) }), async (req, res) => {
+    if (!service.enabled) {
+      const error = new Error('Push notifications are off.'); error.code = 'PUSH_UNAVAILABLE'; throw error;
+    }
+    const sent = await service.sendToUsers([req.auth.user._id], { title: 'MuscleDesk',
+      body: 'Notifications are working on this phone.', data: { kind: 'test', route: '/home' } });
+    send(req, res, { sent });
+  });
   router.post('/push-devices/remove', authLimiter(30), auth, validate({ body: remove }), async (req, res) =>
     send(req, res, await service.unregister(req.auth.user._id, req.validated.body.token)));
   return router;

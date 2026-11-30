@@ -115,6 +115,7 @@ const publicErrors = {
   EMAIL_NOT_SET: [409, 'Add an email address first.'],
   PASSWORD_NOT_SET: [409, 'This account signs in with a phone code and has no password.'],
   ACCOUNT_NEEDS_SIGN_IN_METHOD: [409, 'Keep an email or a verified phone so you can sign in.'],
+  PUSH_UNAVAILABLE: [503, 'Push notifications are not set up on the server.'],
   GYM_CODE_NOT_FOUND: [404, 'No gym has that code. Check it with your gym.'],
   GYM_CODE_UNAVAILABLE: [503, 'A gym code could not be made right now. Try again.'],
   ALREADY_IN_GYM: [409, 'You already belong to this gym.'],

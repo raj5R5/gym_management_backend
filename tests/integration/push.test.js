@@ -185,3 +185,17 @@ test('settings: Firebase pushes need the credentials file path', () => {
   assert.throws(() => loadConfig({ ...base, PUSH_PROVIDER: 'fcm', FIREBASE_CREDENTIALS_FILE: 'relative.json' }), /FIREBASE_CREDENTIALS_FILE/);
   assert.equal(loadConfig({ ...base, PUSH_PROVIDER: 'fcm', FIREBASE_CREDENTIALS_FILE: '/etc/muscledesk/firebase-admin.json' }).push.provider, 'fcm');
 });
+
+test('a test notification goes only to the signed-in account\'s phones', async () => {
+  const bearer = await ownerToken();
+  assert.deepEqual((await post('/api/v1/account/push-devices/test', {}, bearer)).body.data, { sent: 0 });
+  await post('/api/v1/account/push-devices', { token: token(1), platform: 'android' }, bearer);
+  const someone = await phoneAccount('9123456780');
+  await post('/api/v1/account/push-devices', { token: token(2), platform: 'android' }, someone.accessToken);
+  assert.deepEqual((await post('/api/v1/account/push-devices/test', {}, bearer)).body.data, { sent: 1 });
+  assert.deepEqual(sent.at(-1).tokens, [token(1)]);
+  assert.equal(sent.at(-1).body, 'Notifications are working on this phone.');
+  app = createApp({ config, database, recoveryDelivery: delivery, otpProvider: otp, pushSender: null });
+  const off = await post('/api/v1/account/push-devices/test', {}, bearer);
+  assert.equal(off.status, 503); assert.equal(off.body.error.code, 'PUSH_UNAVAILABLE');
+});
