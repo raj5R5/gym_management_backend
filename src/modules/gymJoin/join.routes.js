@@ -2,7 +2,7 @@ const { Router } = require('express');
 const { z } = require('zod');
 const authenticate = require('../../middleware/authenticate');
 const validate = require('../../middleware/validate');
-const { authLimiter } = require('../auth/auth.routes');
+const { authLimiter, userLimiter } = require('../auth/auth.routes');
 const { objectId, gymParams } = require('../gyms/gym.validation');
 const { roles, statuses } = require('./join.model');
 
@@ -27,7 +27,7 @@ function createJoinRequestRouter(service, authService) {
   const auth = authenticate(authService);
   router.get('/lookup', authLimiter(30), auth, validate({ query: schemas.lookup }), async (req, res) =>
     send(req, res, await service.lookup(req.auth, req.validated.query.code)));
-  router.get('/qr', authLimiter(30), auth, validate({ query: schemas.qr }), async (req, res) =>
+  router.get('/qr', auth, userLimiter(30), validate({ query: schemas.qr }), async (req, res) =>
     send(req, res, await service.lookupQr(req.auth, req.validated.query.code)));
   router.get('/', auth, async (req, res) => send(req, res, await service.mine(req.auth)));
   router.post('/', authLimiter(20), auth, validate({ body: schemas.request }), async (req, res) => {

@@ -8,6 +8,15 @@ function authLimiter(limit, windowMs = 15 * 60 * 1000) {
   return rateLimit({ limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false,
     handler(_req, _res, next) { const error = new Error('Too many requests.'); error.code = 'RATE_LIMITED'; next(error); } });
 }
+/**
+ * Limits one signed-in account, not one network: a whole gym on the same
+ * Wi-Fi shares an IP address. Use after authenticate().
+ */
+function userLimiter(limit, windowMs = 15 * 60 * 1000) {
+  return rateLimit({ limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator: (req) => `user:${req.auth.user._id}`,
+    handler(_req, _res, next) { const error = new Error('Too many requests.'); error.code = 'RATE_LIMITED'; next(error); } });
+}
 function createAuthRouter(service, config) {
   const router = Router();
   const controller = createAuthController(service, config);
@@ -18,4 +27,4 @@ function createAuthRouter(service, config) {
   router.get('/me', authenticate(service), controller.me);
   return router;
 }
-module.exports = { createAuthRouter, authLimiter };
+module.exports = { createAuthRouter, authLimiter, userLimiter };

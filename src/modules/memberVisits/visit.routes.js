@@ -3,7 +3,7 @@ const { z } = require('zod');
 const authenticate = require('../../middleware/authenticate');
 const validate = require('../../middleware/validate');
 const { gymParams } = require('../gyms/gym.validation');
-const { authLimiter } = require('../auth/auth.routes');
+const { authLimiter, userLimiter } = require('../auth/auth.routes');
 const { checkIn, memberVisitParams, visitListQuery } = require('./visit.validation');
 
 function createMemberVisitRouter(service, authService, authorization) {
@@ -35,7 +35,7 @@ function createMemberVisitHistoryRouter(service, authService, authorization) {
 function createSelfCheckInRouter(service, authService) {
   const router = Router();
   const body = z.strictObject({ code: z.string().regex(/^[A-Za-z0-9_-]{32}$/) });
-  router.post('/check-in', authLimiter(30, 60 * 1000), authenticate(authService), validate({ body }), async (req, res) => {
+  router.post('/check-in', authenticate(authService), userLimiter(10, 60 * 1000), validate({ body }), async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const data = await service.checkInSelf(req.auth, req.validated.body.code);
     res.status(201).json({ success: true, data, meta: { requestId: req.id } });

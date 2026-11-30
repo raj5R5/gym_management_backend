@@ -88,8 +88,11 @@ function createMemberVisitService({ Gym, MemberProfile, MemberSubscription, Paym
       return { ...result, visit: latest ? visitDto(latest) : null, alreadyCheckedIn: true,
         nextCheckInAt: latest ? nextAfter(latest.checkedInAt) : null };
     }
-    // Records from before the 6-hour rule: their latest visit decides.
+    // Already checked in within 6 hours: say so before judging the membership,
+    // so a rescan after an owner override is not refused as expired.
     const fresh = await MemberProfile.findOne({ _id: member._id, gymId }).select('lastCheckInAt').lean();
+    if (fresh?.lastCheckInAt && now.getTime() - fresh.lastCheckInAt.getTime() < CHECK_IN_GAP_MS) return tooSoon();
+    // Records from before the 6-hour rule: their latest visit decides.
     if (!fresh?.lastCheckInAt) {
       const latest = await latestVisit(gymId, member._id);
       if (latest && now.getTime() - latest.checkedInAt.getTime() < CHECK_IN_GAP_MS) return tooSoon();
@@ -103,8 +106,8 @@ function createMemberVisitService({ Gym, MemberProfile, MemberSubscription, Paym
       $or: [{ lastCheckInAt: { $exists: false } }, { lastCheckInAt: { $lte: new Date(now.getTime() - CHECK_IN_GAP_MS) } }] },
     { $set: { lastCheckInAt: now } }, { projection: { lastCheckInAt: 1 } }).lean();
     if (!claimed) return tooSoon();
-    await ensureIndexes();
     try {
+      await ensureIndexes();
       const visit = await MemberVisit.create({ gymId, memberId: member._id, recordedByUserId,
         visitDate: calendar.day, checkedInAt: now, method, membershipState: state, override: state !== 'active' });
       return { ...result, visit: visitDto(visit.toObject()), alreadyCheckedIn: false, nextCheckInAt: nextAfter(now) };

@@ -168,3 +168,47 @@ test('someone not in the gym scans its QR to find the gym and its join code', as
   assert.match(found.joinCode, /^[A-HJ-NP-Z2-9]{6}$/);
   assert.equal((await get(`/api/v1/join-requests/qr?code=${'y'.repeat(32)}`, person.accessToken)).body.error.code, 'GYM_QR_NOT_RECOGNISED');
 });
+
+test('after the owner lets an expired member in, a rescan says already checked in', async () => {
+  const bearer = await ownerToken();
+  const { profile } = await memberWithApp({ startOffset: -40, days: 30 });
+  const visits = `/api/v1/gyms/${gym._id}/visits`;
+  assert.equal((await post(visits, { memberId: String(profile._id) }, bearer)).body.error.code, 'MEMBERSHIP_NOT_ACTIVE');
+  const admitted = await post(visits, { memberId: String(profile._id), override: true }, bearer);
+  assert.equal(admitted.status, 201);
+  const again = await post(visits, { memberId: String(profile._id) }, bearer);
+  assert.equal(again.status, 200);
+  assert.equal(again.body.data.alreadyCheckedIn, true);
+  assert.equal(again.body.data.visit.id, admitted.body.data.visit.id);
+});
+
+test('scan limits count per account, so a gym sharing one Wi-Fi is not blocked', async () => {
+  const { code } = await gymQr(await ownerToken());
+  const { token } = await memberWithApp();
+  const codes = [];
+  for (let i = 0; i < 11; i += 1) codes.push((await scan(code, token)).body.error?.code ?? 'OK');
+  assert.deepEqual(codes, ['OK', ...Array(9).fill('CHECK_IN_TOO_SOON'), 'RATE_LIMITED']);
+  // A second member on the same network still checks in.
+  const other = await models.MemberProfile.create({ gymId: gym._id, memberCode: 'M0002', firstName: 'Asha',
+    phone: '9123456789', phoneKey: '9123456789', status: 'active' });
+  await models.MemberSubscription.create({ gymId: gym._id, memberId: other._id, membershipPlanId: plan._id,
+    startDate: utcDay(-5), endDate: utcDay(25), durationDaysSnapshot: 30, pricePaiseSnapshot: 150000,
+    planNameSnapshot: 'Monthly', status: 'active' });
+  const second = await phoneAccount('9123456789');
+  assert.equal((await scan(code, second.accessToken)).status, 201);
+});
+
+test('home reports the latest check-in by time, not by gym-local day', async () => {
+  const { profile, token } = await memberWithApp();
+  const hour = 3600 * 1000;
+  const later = new Date(Date.now() - hour);
+  // After a time zone move west, the later scan can fall on an earlier local day.
+  await models.MemberVisit.collection.insertMany([
+    { gymId: gym._id, memberId: profile._id, recordedByUserId: profile._id, visitDate: utcDay(0),
+      checkedInAt: new Date(Date.now() - 10 * hour), method: 'qr', membershipState: 'active', override: false },
+    { gymId: gym._id, memberId: profile._id, recordedByUserId: profile._id, visitDate: utcDay(-1),
+      checkedInAt: later, method: 'qr', membershipState: 'active', override: false },
+  ]);
+  const home = (await get(`/api/v1/me/gyms/${gym._id}/home`, token)).body.data;
+  assert.equal(home.visits.lastCheckInAt, later.toISOString());
+});

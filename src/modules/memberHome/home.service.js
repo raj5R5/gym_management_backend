@@ -52,7 +52,10 @@ function createMemberHomeService({ Gym, MemberSubscription, Payment, MemberVisit
         .select('firstName lastName').lean()).map((t) => [String(t._id), personName(t)]));
       // A day with two check-ins (6 hours apart) still counts as one day.
       const days = [...new Map(visits.map((visit) => [label(visit.visitDate), visit.visitDate])).values()];
-      const lastCheckIn = visits[0]?.checkedInAt ?? null;
+      // The latest real time, not the first row: rows sort by gym-local day,
+      // which can disagree with time order after a time zone change.
+      const lastCheckIn = visits.reduce((latest, visit) =>
+        (!latest || visit.checkedInAt > latest ? visit.checkedInAt : latest), null);
       const calendarStart = new Date(today.getTime() - CALENDAR_DAYS * DAY);
       const monthStart = `${calendar.label.slice(0, 7)}-01`;
       const address = gym?.settings?.address;
