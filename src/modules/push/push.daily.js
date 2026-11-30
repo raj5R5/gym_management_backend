@@ -39,7 +39,7 @@ function memberReminder(item) {
  * claimed before sending, so a restart or a second check never sends twice.
  */
 function createDailyPush({ Gym, GymAccess, UserAccount, MemberProfile, DailyPushRun, notificationService,
-  pushService, logger, clock = () => new Date() }) {
+  pushService, trainerPush, logger, clock = () => new Date() }) {
   async function claim(gymId, day) {
     try { await DailyPushRun.create({ gymId, day, sentAt: clock() }); return true; }
     catch (error) { if (error.code === 11000) return false; throw error; }
@@ -48,9 +48,13 @@ function createDailyPush({ Gym, GymAccess, UserAccount, MemberProfile, DailyPush
   async function runGym(gym) {
     const owners = await GymAccess.find({ gymId: gym._id, role: 'admin', status: 'active' }).select('userId').lean();
     const owner = owners.length ? await UserAccount.findOne({ _id: { $in: owners.map((row) => row.userId) }, status: 'active' }).lean() : null;
-    if (!owner) return;
     // What the owner's notification centre lists today, read by the server itself.
-    const items = await notificationService.itemsForGym(gym._id);
+    const { calendar, list: items, trainerExpiries } = await notificationService.dailyItemsForGym(gym._id);
+    if (trainerExpiries.length) {
+      try { await trainerPush.sendDaily(gym, calendar.day, trainerExpiries); }
+      catch { logger?.warn({ gymId: String(gym._id) }, 'Daily trainer push failed'); }
+    }
+    if (!owner) return;
     const summary = ownerSummary(items);
     if (summary) {
       await pushService.sendToUsers(owners.map((row) => row.userId), { title: `Today at ${gym.name}`, body: summary,

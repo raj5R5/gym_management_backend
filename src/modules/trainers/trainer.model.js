@@ -12,6 +12,7 @@ const schema = new Schema({
   gymId: { type: Schema.Types.ObjectId, ref: 'Gym', required: true, immutable: true },
   // Historical storage only; no active branch relationship or assignment API.
   branchId: { type: Schema.Types.ObjectId },
+  lastCheckInAt: Date,
   trainerCode: { type: String, required: true, trim: true, uppercase: true,
     match: /^[A-Z0-9][A-Z0-9_-]{1,31}$/, immutable: true },
   firstName: { ...text(80), required: true }, lastName: { ...text(80), required: true }, phone,

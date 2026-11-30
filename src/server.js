@@ -116,6 +116,7 @@ async function startServer({
         database.connection.models.OwnerPhotoOperation?.createIndexes(),
         database.connection.models.OwnerPhotoCleanup?.createIndexes(),
         database.connection.models.TrainerProfile.createIndexes(),
+        database.connection.models.TrainerVisit?.createIndexes(),
         database.connection.models.TrainerMemberAssignment.createIndexes(),
         database.connection.models.MembershipPlan.createIndexes(),
         database.connection.models.MemberSubscription.createIndexes(),

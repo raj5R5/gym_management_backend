@@ -12,7 +12,7 @@ function dto(record) {
     memberId: String(record.memberId), status: record.status, assignedAt: record.assignedAt,
     endedAt: record.endedAt, createdAt: record.createdAt, updatedAt: record.updatedAt };
 }
-function createAssignmentService({ TrainerMemberAssignment, TrainerProfile, MemberProfile, authorizationService }) {
+function createAssignmentService({ TrainerMemberAssignment, TrainerProfile, MemberProfile, authorizationService, trainerPush }) {
   async function scope(auth, authorization, allowed) {
     authorizationService.requireRoles(auth, authorization, allowed, authorization?.gymId);
     const current = await authorizationService.requireGymAccess(auth, authorization.gymId);
@@ -119,7 +119,9 @@ assignmentId: String(record._id),
       const { gymId } = await scope(auth, authorization, ['admin']);
       const data = parse(createAssignment, input);
       await profiles(gymId, data.trainerId, data.memberId, true);
-      return dto((await TrainerMemberAssignment.create({ ...data, gymId, status: 'active' })).toObject());
+      const assignment = await TrainerMemberAssignment.create({ ...data, gymId, status: 'active' });
+      trainerPush?.notifyNewClient(gymId, assignment.trainerId, assignment.memberId);
+      return dto(assignment.toObject());
     },
     async get(auth, authorization, assignmentId) {
       return dto(await existing(await readScope(auth, authorization), assignmentId));

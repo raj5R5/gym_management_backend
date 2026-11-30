@@ -5,9 +5,9 @@ const { classify } = require('../memberOverview/overview.service');
 const { objectId } = require('../gyms/gym.validation');
 const { checkIn, visitListQuery } = require('./visit.validation');
 
+const { CHECK_IN_GAP_MS, nextAfter, requireOpenDay, claimSlot, releaseSlot } = require('./checkIn');
+
 const DAY = 86_400_000;
-// A member can check in again 6 hours after the last check-in.
-const CHECK_IN_GAP_MS = 6 * 60 * 60 * 1000;
 function fail(code, details) {
   const error = new Error('Visit operation failed.'); error.code = code;
   if (details) error.details = details;
@@ -26,7 +26,7 @@ function visitDto(visit) {
 }
 
 function createMemberVisitService({ Holiday, Gym, MemberProfile, MemberSubscription, Payment, MemberVisit, MembershipFreeze,
-  authorizationService, resolveSelfMember, clock = () => new Date() }) {
+  authorizationService, resolveSelfMember, trainerVisits, clock = () => new Date() }) {
   let indexes;
   // Models never auto-index; created on first use.
   const ensureIndexes = () => (indexes ??= MemberVisit.createIndexes().catch((error) => { indexes = undefined; throw error; }));
@@ -63,11 +63,7 @@ function createMemberVisitService({ Holiday, Gym, MemberProfile, MemberSubscript
   async function record({ gymId, member, recordedByUserId, method, override, self = false }) {
     const now = clock();
     const calendar = await gymCalendar(Gym, gymId, now);
-    if (self) {
-      const closure = await Holiday.findOne({ gymId, status: 'active', startDate: { $lte: calendar.day },
-        endDate: { $gte: calendar.day } }).select('title endDate').lean();
-      if (closure) fail('GYM_CLOSED_TODAY', { title: closure.title, endDate: label(closure.endDate) });
-    }
+    if (self) await requireOpenDay(Holiday, gymId, calendar.day);
     const overview = await membershipFor(gymId, member._id, calendar.day);
     const freeze = overview.membership?.state === 'active' && MembershipFreeze
       ? await MembershipFreeze.findOne({ gymId, subscriptionId: overview.membership.subscriptionId, status: 'scheduled',
@@ -76,7 +72,6 @@ function createMemberVisitService({ Holiday, Gym, MemberProfile, MemberSubscript
     // A frozen membership is paused: entering needs the same explicit override.
     const state = freeze ? 'frozen' : overview.membership?.state ?? 'none';
     const result = { member: memberDto(member), membership: overview.membership, balancePaise: overview.balancePaise };
-    const nextAfter = (at) => new Date(at.getTime() + CHECK_IN_GAP_MS).toISOString();
     async function tooSoon() {
       // A check-in that won the slot a moment ago may still be saving its visit.
       let latest = await latestVisit(gymId, member._id);
@@ -107,9 +102,7 @@ function createMemberVisitService({ Holiday, Gym, MemberProfile, MemberSubscript
         endDate: overview.membership?.endDate ?? null,
         ...(freeze ? { frozenUntil: freeze.endDate.toISOString().slice(0, 10) } : {}) });
     }
-    const claimed = await MemberProfile.findOneAndUpdate({ _id: member._id, gymId,
-      $or: [{ lastCheckInAt: { $exists: false } }, { lastCheckInAt: { $lte: new Date(now.getTime() - CHECK_IN_GAP_MS) } }] },
-    { $set: { lastCheckInAt: now } }, { projection: { lastCheckInAt: 1 } }).lean();
+    const claimed = await claimSlot(MemberProfile, { _id: member._id, gymId }, now);
     if (!claimed) return tooSoon();
     try {
       await ensureIndexes();
@@ -118,8 +111,7 @@ function createMemberVisitService({ Holiday, Gym, MemberProfile, MemberSubscript
       return { ...result, visit: visitDto(visit.toObject()), alreadyCheckedIn: false, nextCheckInAt: nextAfter(now) };
     } catch (error) {
       // Give the slot back so a failed save does not lock the member out.
-      await MemberProfile.updateOne({ _id: member._id, lastCheckInAt: now },
-        claimed.lastCheckInAt ? { $set: { lastCheckInAt: claimed.lastCheckInAt } } : { $unset: { lastCheckInAt: '' } });
+      await releaseSlot(MemberProfile, member._id, now, claimed.lastCheckInAt);
       throw error;
     }
   }
@@ -133,17 +125,17 @@ function createMemberVisitService({ Holiday, Gym, MemberProfile, MemberSubscript
       return record({ gymId, member, recordedByUserId: auth.user._id, method: data.method, override: data.override });
     },
 
-    /**
-     * A member scans the gym's QR. The code picks the gym; the signed-in
-     * person must be an active member there with an active membership.
-     */
     async checkInSelf(auth, code) {
       const gym = await Gym.findOne({ checkInCode: code, status: 'active' }).select('_id name').lean();
       if (!gym) fail('GYM_QR_NOT_RECOGNISED');
-      // This person's real access to that gym, then their own member record there.
+      // Resolve the role at the scanned gym before selecting the linked profile.
       let member;
       try {
         const access = await authorizationService.requireGymAccess(auth, String(gym._id));
+        if (access.role === 'trainer') {
+          const result = await trainerVisits.checkIn(auth, access);
+          return { ...result, gymName: gym.name, role: 'trainer' };
+        }
         member = await resolveSelfMember(auth, access);
       } catch (error) {
         if (error.code === 'FORBIDDEN') fail('NOT_A_MEMBER_HERE');
@@ -151,7 +143,7 @@ function createMemberVisitService({ Holiday, Gym, MemberProfile, MemberSubscript
       }
       const result = await record({ gymId: gym._id, member, recordedByUserId: auth.user._id, method: 'qr', override: false,
         self: true });
-      return { ...result, gymName: gym.name };
+      return { ...result, gymName: gym.name, role: 'member' };
     },
 
     async today(auth, authorization, query) {

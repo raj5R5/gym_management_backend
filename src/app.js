@@ -37,6 +37,10 @@ const { createMemberOverviewRouter } = require('./modules/memberOverview/overvie
 const { createNotificationService } = require('./modules/notifications/notification.service');
 const { createNotificationRouter } = require('./modules/notifications/notification.routes');
 const { getNotificationSeenModel } = require('./modules/notifications/notification.model');
+const { createTrainerPush } = require('./modules/push/push.trainers');
+const { getTrainerVisitModel } = require('./modules/trainerVisits/visit.model');
+const { createTrainerVisitService } = require('./modules/trainerVisits/visit.service');
+const { createTrainerVisitRouter } = require('./modules/trainerVisits/visit.routes');
 const { getMemberVisitModel } = require('./modules/memberVisits/visit.model');
 const { getExpenseModel } = require('./modules/expenses/expense.model');
 const { getLeadModel } = require('./modules/leads/lead.model');
@@ -225,6 +229,10 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     const pushService = createPushService({ PushDevice: getPushDeviceModel(database.connection),
       GymAccess: getGymAccessModel(database.connection), logger,
       sender: pushSender === undefined ? createPushSender(config, { logger }) : pushSender });
+    const trainerPush = createTrainerPush({ Gym: getGymModel(database.connection), GymAccess: getGymAccessModel(database.connection),
+      UserAccount: getUserAccountModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
+      TrainerProfile: getTrainerProfileModel(database.connection), TrainerMemberAssignment: getTrainerMemberAssignmentModel(database.connection),
+      PtPackage: ptModels.getPtPackageModel(database.connection), pushService, logger });
     app.locals.pushService = pushService;
     mountRouter('/api/v1/account', createPushDeviceRouter(pushService, authService));
     getDailyPushRunModel(database.connection);
@@ -289,7 +297,7 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
       PtSession: ptModels.getPtSessionModel(database.connection),
       TrainerCommissionRate: ptModels.getTrainerCommissionRateModel(database.connection),
       TrainerProfile: getTrainerProfileModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
-      TrainerMemberAssignment: getTrainerMemberAssignmentModel(database.connection), authorizationService }), authService,
+      TrainerMemberAssignment: getTrainerMemberAssignmentModel(database.connection), authorizationService, trainerPush }), authService,
     createAuthorizationMiddleware(authorizationService)));
     const dashboardService = createDashboardService({ Gym: getGymModel(database.connection),
       MemberProfile: getMemberProfileModel(database.connection), TrainerProfile: getTrainerProfileModel(database.connection),
@@ -319,7 +327,7 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
       createAuthorizationMiddleware(authorizationService)));
     app.locals.dailyPush = createDailyPush({ Gym: getGymModel(database.connection), GymAccess: getGymAccessModel(database.connection),
       UserAccount: getUserAccountModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
-      DailyPushRun: getDailyPushRunModel(database.connection), notificationService, pushService, logger });
+      DailyPushRun: getDailyPushRunModel(database.connection), notificationService, pushService, trainerPush, logger });
     const announcements = createAnnouncementService({ Announcement: getAnnouncementModel(database.connection),
       Gym: getGymModel(database.connection), GymAccess: getGymAccessModel(database.connection),
       MemberProfile: getMemberProfileModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
@@ -342,7 +350,11 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     mountRouter('/api/v1/gyms/:gymId/phone-checks', createPhoneCheckRouter({ otpService,
       MemberProfile: getMemberProfileModel(database.connection), PhoneCheck: getPhoneCheckModel(database.connection),
       authService, authorization: createAuthorizationMiddleware(authorizationService) }));
-    const visitService = createMemberVisitService({ Holiday, Gym: getGymModel(database.connection),
+    const trainerVisits = createTrainerVisitService({ Gym: getGymModel(database.connection),
+      TrainerProfile: getTrainerProfileModel(database.connection), TrainerVisit: getTrainerVisitModel(database.connection),
+      Holiday, announcements, authorizationService });
+    mountRouter('/api/v1', createTrainerVisitRouter(trainerVisits, authService, createAuthorizationMiddleware(authorizationService)));
+    const visitService = createMemberVisitService({ trainerVisits, Holiday, Gym: getGymModel(database.connection),
       MemberProfile: getMemberProfileModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
       Payment: getPaymentModel(database.connection), MemberVisit: getMemberVisitModel(database.connection),
       MembershipFreeze: getMembershipFreezeModel(database.connection), authorizationService,
@@ -439,8 +451,7 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     const assignmentService = createAssignmentService({
       TrainerMemberAssignment: getTrainerMemberAssignmentModel(database.connection),
       TrainerProfile: getTrainerProfileModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
-
-      authorizationService,
+      authorizationService, trainerPush,
     });
     mountRouter('/api/v1/gyms/:gymId/trainer-assignments', createAssignmentRouter(assignmentService, authService,
       createAuthorizationMiddleware(authorizationService)));

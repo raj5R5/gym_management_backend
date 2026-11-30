@@ -79,6 +79,13 @@ function createAnnouncementService({ Announcement, Gym, GymAccess, MemberSubscri
     return async () => { clearInterval(timer); await running; };
   }
 
+  async function feed(gymId, audiences, now, limit) {
+    const rows = await Announcement.find({ gymId, status: 'sent', audience: { $in: audiences },
+      sentAt: { $gte: new Date(now.getTime() - 90 * DAY), $lte: now } }).sort({ sentAt: -1, _id: -1 }).limit(limit)
+      .select('title body sentAt').lean();
+    return { items: rows.map(({ _id, title, body, sentAt }) => ({ id: String(_id), title, body, sentAt })) };
+  }
+
   return {
     prepareImmediate, deliver, runDue, start,
     async create(gymId, { title, body, audience, sendAt }) {
@@ -108,10 +115,10 @@ function createAnnouncementService({ Announcement, Gym, GymAccess, MemberSubscri
       const { day } = await gymCalendar(Gym, member.gymId, now);
       const audiences = ['everyone', 'members'];
       if (await MemberSubscription.exists({ ...activeOn(member.gymId, day), memberId: member._id })) audiences.push('active_members');
-      const rows = await Announcement.find({ gymId: member.gymId, status: 'sent', audience: { $in: audiences },
-        sentAt: { $gte: new Date(now.getTime() - 90 * DAY), $lte: now } }).sort({ sentAt: -1, _id: -1 }).limit(30)
-        .select('title body sentAt').lean();
-      return { items: rows.map(({ _id, title, body, sentAt }) => ({ id: String(_id), title, body, sentAt })) };
+      return feed(member.gymId, audiences, now, 30);
+    },
+    forTrainer(gymId, limit = 30) {
+      return feed(gymId, ['everyone', 'trainers'], clock(), limit);
     },
   };
 }

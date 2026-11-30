@@ -15,7 +15,7 @@ const id = (value) => new Types.ObjectId(parse(objectId, String(value)));
 const commissionOf = (amountPaise, percent) => Math.round((amountPaise * Math.round(percent * 100)) / 10_000);
 
 function createPtService({ Gym, PtPackage, PtPayment, PtSession, TrainerCommissionRate, TrainerProfile, MemberProfile,
-  TrainerMemberAssignment, authorizationService, clock = () => new Date() }) {
+  TrainerMemberAssignment, authorizationService, trainerPush, clock = () => new Date() }) {
   let indexes;
   const ensureIndexes = () => (indexes ??= Promise.all([PtPackage, PtPayment, PtSession, TrainerCommissionRate]
     .map((model) => model.createIndexes())).catch((error) => { indexes = undefined; throw error; }));
@@ -150,6 +150,7 @@ function createPtService({ Gym, PtPackage, PtPayment, PtSession, TrainerCommissi
         if (input.payment) await recordPayment(viewer, pkg.toObject(), input.payment, auth, session);
         return pkg._id;
       });
+      trainerPush?.notifyNewClient(viewer.gymId, input.trainerId, input.memberId);
       return detail(viewer, packageId);
     },
     async addPayment(auth, authorization, packageId, body) {

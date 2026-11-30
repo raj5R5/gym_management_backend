@@ -31,7 +31,7 @@ function createMemberVisitHistoryRouter(service, authService, authorization) {
     });
   return router;
 }
-/** A member scans the gym's QR to check in (6-hour gap between check-ins). */
+/** Members and trainers scan the gym's QR to check in. */
 function createSelfCheckInRouter(service, authService) {
   const router = Router();
   const body = z.strictObject({ code: z.string().regex(/^[A-Za-z0-9_-]{32}$/) });

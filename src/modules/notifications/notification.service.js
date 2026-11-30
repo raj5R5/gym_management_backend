@@ -19,7 +19,8 @@ const name = (member) => personName(member).trim();
 function createNotificationService({ overviewService, Lead, PaymentClaim, MemberProfile, NotificationSeen, JoinRequest,
   clock = () => new Date() }) {
   async function items(auth, authorization) {
-    return gymItems(await overviewService.allRows(auth, authorization), authorization.gymId);
+    const { calendar, list } = await gymItems(await overviewService.allRows(auth, authorization), authorization.gymId);
+    return { calendar, list: list.slice(0, MAX_ITEMS) };
   }
   async function gymItems({ calendar, rows }, gymIdText) {
     const gymId = new Types.ObjectId(String(gymIdText));
@@ -99,7 +100,7 @@ function createNotificationService({ overviewService, Lead, PaymentClaim, Member
     }
     const rank = { high: 0, medium: 1, low: 2 };
     list.sort((a, b) => rank[a.severity] - rank[b.severity] || a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title));
-    return { calendar, list: list.slice(0, MAX_ITEMS) };
+    return { calendar, list };
   }
 
   async function seen(auth, authorization) {
@@ -118,7 +119,15 @@ function createNotificationService({ overviewService, Lead, PaymentClaim, Member
     },
     /** Trusted server use only (no access check): what needs attention in one gym today. */
     async itemsForGym(gymId) {
-      return (await gymItems(await overviewService.rowsForGym(gymId), gymId)).list;
+      const { list } = await gymItems(await overviewService.rowsForGym(gymId), gymId);
+      return list.slice(0, MAX_ITEMS);
+    },
+    async dailyItemsForGym(gymId) {
+      const { calendar, list } = await gymItems(await overviewService.rowsForGym(gymId), gymId);
+      // Trainer reminders must include clients beyond the owner's notification centre limit.
+      const trainerExpiries = list.filter((item) => (item.kind === 'expiring' && item.daysLeft === 3)
+        || (item.kind === 'expired' && item.daysSinceExpiry === 0));
+      return { calendar, list: list.slice(0, MAX_ITEMS), trainerExpiries };
     },
     /** Marks everything listed right now as seen. */
     async markSeen(auth, authorization) {
