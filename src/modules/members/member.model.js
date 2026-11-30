@@ -21,6 +21,8 @@ const schema = new Schema({
   phoneKey: { type: String, match: /^[0-9]{7,15}$/ },
   // Set when the member read back an SMS code sent to this phone.
   phoneVerifiedAt: { type: Date },
+  // The latest check-in: the next one is allowed 6 hours later (claimed atomically).
+  lastCheckInAt: { type: Date },
   dateOfBirth: { type: Date, validate: (value) => value <= new Date()
     && value.getUTCHours() === 0 && value.getUTCMinutes() === 0 && value.getUTCSeconds() === 0 && value.getUTCMilliseconds() === 0 },
   gender: { type: String, enum: genders }, address, emergencyContact,

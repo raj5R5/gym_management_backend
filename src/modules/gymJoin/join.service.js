@@ -1,4 +1,4 @@
-const { randomInt } = require('node:crypto');
+const { randomInt, randomBytes } = require('node:crypto');
 const { Types } = require('mongoose');
 const { nextMemberCode } = require('../members/member.service');
 
@@ -93,6 +93,36 @@ function createJoinService({ JoinRequest, UserAccount, GymAccess, Gym, MemberPro
         catch (error) { if (error.code !== 11000) throw error; }
       }
       return fail('GYM_CODE_UNAVAILABLE');
+    },
+    /** The gym's check-in QR: made on first use; the QR text is muscledesk://gym/<code>. */
+    async checkInQr(auth, authorization, { reset = false } = {}) {
+      const gymId = await admin(auth, authorization);
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const gym = await Gym.findById(gymId).select('+checkInCode name joinCode').lean();
+        if (gym.checkInCode && !reset) {
+          return { qr: `muscledesk://gym/${gym.checkInCode}`, gymName: gym.name, joinCode: gym.joinCode ?? null };
+        }
+        const next = randomBytes(24).toString('base64url');
+        try {
+          await Gym.updateOne({ _id: gymId, ...(reset ? {} : { checkInCode: { $exists: false } }) }, { $set: { checkInCode: next } });
+          reset = false;
+        } catch (error) { if (error.code !== 11000) throw error; }
+      }
+      return fail('GYM_CODE_UNAVAILABLE');
+    },
+    /** Someone not yet in the gym scanned its QR: the gym and its join code. */
+    async lookupQr(auth, checkInCode) {
+      await verifiedUser(auth);
+      const gym = await Gym.findOne({ checkInCode, status: 'active' }).select('name joinCode').lean();
+      if (!gym) fail('GYM_QR_NOT_RECOGNISED');
+      // Make the join code if the owner never opened it, so the QR always works for joining.
+      let { joinCode } = gym;
+      for (let attempt = 0; !joinCode && attempt < 10; attempt += 1) {
+        try { await Gym.updateOne({ _id: gym._id, joinCode: { $exists: false } }, { $set: { joinCode: newCode() } }); }
+        catch (error) { if (error.code !== 11000) throw error; }
+        joinCode = (await Gym.findById(gym._id).select('joinCode').lean()).joinCode;
+      }
+      return { gymName: gym.name, joinCode };
     },
     /** Shows which gym a code belongs to before asking to join. */
     async lookup(auth, code) {

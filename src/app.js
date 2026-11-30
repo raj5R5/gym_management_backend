@@ -56,7 +56,7 @@ const { getGymCounterModel, getPaymentReceiptModel } = require('./modules/receip
 const { createReceiptService } = require('./modules/receipts/receipt.service');
 const { createReceiptRouter } = require('./modules/receipts/receipt.routes');
 const { createMemberVisitService } = require('./modules/memberVisits/visit.service');
-const { createMemberVisitRouter, createMemberVisitHistoryRouter } = require('./modules/memberVisits/visit.routes');
+const { createMemberVisitRouter, createMemberVisitHistoryRouter, createSelfCheckInRouter } = require('./modules/memberVisits/visit.routes');
 const { createDashboardRouter } = require('./modules/gymDashboard/dashboard.routes');
 const { createMemberSummaryService } = require('./modules/memberSummary/summary.service');
 const { createMemberSummaryRouter } = require('./modules/memberSummary/summary.routes');
@@ -330,9 +330,11 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     const visitService = createMemberVisitService({ Gym: getGymModel(database.connection),
       MemberProfile: getMemberProfileModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
       Payment: getPaymentModel(database.connection), MemberVisit: getMemberVisitModel(database.connection),
-      MembershipFreeze: getMembershipFreezeModel(database.connection), authorizationService });
+      MembershipFreeze: getMembershipFreezeModel(database.connection), authorizationService,
+      resolveSelfMember: createSelfMemberResolver({ MemberProfile: getMemberProfileModel(database.connection), authorizationService }) });
     mountRouter('/api/v1/gyms/:gymId/visits', createMemberVisitRouter(visitService, authService,
       createAuthorizationMiddleware(authorizationService)));
+    mountRouter('/api/v1/me', createSelfCheckInRouter(visitService, authService));
     mountRouter('/api/v1/gyms/:gymId/subscriptions/:subscriptionId/adjustments', createAdjustmentRouter(
       createAdjustmentService({ Gym: getGymModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
         Payment: getPaymentModel(database.connection), MembershipFreeze: getMembershipFreezeModel(database.connection),

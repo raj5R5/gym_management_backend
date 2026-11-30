@@ -6,6 +6,8 @@ const { classify } = require('../memberOverview/overview.service');
 const DAY = 86_400_000;
 // Enough history for this month's count and a long weekly streak.
 const VISIT_WINDOW_DAYS = 400;
+// Twenty weeks of attendance shown as a calendar in the member app.
+const CALENDAR_DAYS = 140;
 const label = (date) => date.toISOString().slice(0, 10);
 // Monday of the week containing a UTC-midnight calendar day.
 const weekStart = (day) => new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY);
@@ -37,7 +39,7 @@ function createMemberHomeService({ Gym, MemberSubscription, Payment, MemberVisit
         Payment.aggregate([{ $match: { gymId, memberId: member._id, status: 'succeeded' } },
           { $group: { _id: '$subscriptionId', amount: { $sum: '$amountPaise' } } }]),
         MemberVisit.find({ gymId, memberId: member._id, visitDate: { $gte: new Date(today.getTime() - VISIT_WINDOW_DAYS * DAY) } })
-          .sort({ visitDate: -1 }).select('visitDate').lean(),
+          .sort({ visitDate: -1, checkedInAt: -1 }).select('visitDate checkedInAt').lean(),
         MembershipFreeze.findOne({ gymId, memberId: member._id, status: 'scheduled', startDate: { $lte: today },
           endDate: { $gt: today } }).select('endDate').lean(),
         PtPackage.find({ gymId, memberId: member._id, status: 'active' }).sort({ createdAt: -1 }).limit(10).lean(),
@@ -48,7 +50,10 @@ function createMemberHomeService({ Gym, MemberSubscription, Payment, MemberVisit
         new Map(paid.map((row) => [String(row._id), row.amount])), today);
       const trainers = new Map((await TrainerProfile.find({ gymId, _id: { $in: packages.map((pkg) => pkg.trainerId) } })
         .select('firstName lastName').lean()).map((t) => [String(t._id), personName(t)]));
-      const days = visits.map((visit) => visit.visitDate);
+      // A day with two check-ins (6 hours apart) still counts as one day.
+      const days = [...new Map(visits.map((visit) => [label(visit.visitDate), visit.visitDate])).values()];
+      const lastCheckIn = visits[0]?.checkedInAt ?? null;
+      const calendarStart = new Date(today.getTime() - CALENDAR_DAYS * DAY);
       const monthStart = `${calendar.label.slice(0, 7)}-01`;
       const address = gym?.settings?.address;
       return {
@@ -63,7 +68,11 @@ function createMemberHomeService({ Gym, MemberSubscription, Payment, MemberVisit
         dues: { balancePaise, dueSubscriptionId, pendingClaimPaise: pendingClaims[0]?.amount ?? 0 },
         visits: { thisMonth: days.filter((day) => label(day) >= monthStart).length,
           lastVisitDate: days[0] ? label(days[0]) : null, visitedToday: days[0] ? label(days[0]) === calendar.label : false,
-          weekStreak: weekStreak(days, today), recent: days.slice(0, 14).map(label) },
+          weekStreak: weekStreak(days, today), recent: days.slice(0, 14).map(label),
+          // The attendance calendar: every day visited in the last 20 weeks.
+          calendarDays: days.filter((day) => day >= calendarStart).map(label),
+          lastCheckInAt: lastCheckIn ? lastCheckIn.toISOString() : null,
+          nextCheckInAt: lastCheckIn ? new Date(lastCheckIn.getTime() + 6 * 3600 * 1000).toISOString() : null },
         // Members see their sessions, never trainer commission.
         pt: packages.map((pkg) => ({ id: String(pkg._id), name: pkg.name, trainerName: trainers.get(String(pkg.trainerId)) ?? null,
           sessionsTotal: pkg.sessionsTotal, sessionsUsed: pkg.sessionsUsed, sessionsLeft: pkg.sessionsTotal - pkg.sessionsUsed,

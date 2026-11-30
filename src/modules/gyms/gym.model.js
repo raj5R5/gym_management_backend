@@ -27,11 +27,15 @@ const gymSchema = new Schema({
   settings: settingsSchema,
   // Short code members and trainers enter (or scan) to ask to join. Made on first use.
   joinCode: { type: String, match: /^[A-HJ-NP-Z2-9]{6}$/ },
+  // Secret inside the gym's printed check-in QR; reset to retire old copies.
+  checkInCode: { type: String, match: /^[A-Za-z0-9_-]{32}$/, select: false },
 }, { timestamps: true, strict: 'throw', bufferCommands: false, autoCreate: false, autoIndex: false });
 gymSchema.index({ nameKey: 1 }, { unique: true, name: 'gym_name_unique' });
 gymSchema.index({ createdAt: -1, _id: -1 }, { name: 'gym_list' });
 gymSchema.index({ joinCode: 1 }, { unique: true, name: 'gym_join_code_unique',
   partialFilterExpression: { joinCode: { $type: 'string' } } });
+gymSchema.index({ checkInCode: 1 }, { unique: true, name: 'gym_check_in_code_unique',
+  partialFilterExpression: { checkInCode: { $type: 'string' } } });
 
 function getGymModel(connection) {
   return connection.models.Gym || connection.model('Gym', gymSchema);

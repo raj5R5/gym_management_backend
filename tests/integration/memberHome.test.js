@@ -115,6 +115,7 @@ test('no membership yet: home still loads with empty sections', async () => {
   const home = (await send('get', me('/home'), await login(memberUser))).body.data;
   assert.equal(home.membership, null);
   assert.deepEqual(home.dues, { balancePaise: 0, dueSubscriptionId: null, pendingClaimPaise: 0 });
-  assert.deepEqual(home.visits, { thisMonth: 0, lastVisitDate: null, visitedToday: false, weekStreak: 0, recent: [] });
+  assert.deepEqual(home.visits, { thisMonth: 0, lastVisitDate: null, visitedToday: false, weekStreak: 0, recent: [],
+    calendarDays: [], lastCheckInAt: null, nextCheckInAt: null });
   assert.deepEqual(home.pt, []);
 });

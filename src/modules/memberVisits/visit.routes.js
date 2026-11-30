@@ -1,4 +1,5 @@
 const { Router } = require('express');
+const { z } = require('zod');
 const authenticate = require('../../middleware/authenticate');
 const validate = require('../../middleware/validate');
 const { gymParams } = require('../gyms/gym.validation');
@@ -30,4 +31,15 @@ function createMemberVisitHistoryRouter(service, authService, authorization) {
     });
   return router;
 }
-module.exports = { createMemberVisitRouter, createMemberVisitHistoryRouter };
+/** A member scans the gym's QR to check in (6-hour gap between check-ins). */
+function createSelfCheckInRouter(service, authService) {
+  const router = Router();
+  const body = z.strictObject({ code: z.string().regex(/^[A-Za-z0-9_-]{32}$/) });
+  router.post('/check-in', authLimiter(30, 60 * 1000), authenticate(authService), validate({ body }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const data = await service.checkInSelf(req.auth, req.validated.body.code);
+    res.status(201).json({ success: true, data, meta: { requestId: req.id } });
+  });
+  return router;
+}
+module.exports = { createMemberVisitRouter, createMemberVisitHistoryRouter, createSelfCheckInRouter };

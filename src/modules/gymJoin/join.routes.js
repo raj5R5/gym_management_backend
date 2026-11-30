@@ -9,6 +9,7 @@ const { roles, statuses } = require('./join.model');
 const gymCode = z.string().trim().toUpperCase().regex(/^[A-HJ-NP-Z2-9]{6}$/);
 const schemas = {
   lookup: z.strictObject({ code: gymCode }),
+  qr: z.strictObject({ code: z.string().regex(/^[A-Za-z0-9_-]{32}$/) }),
   request: z.strictObject({ gymCode, role: z.enum(roles), name: z.string().trim().min(1).max(120) }),
   id: z.strictObject({ requestId: objectId }),
   gymRequest: gymParams.extend({ requestId: objectId }),
@@ -26,6 +27,8 @@ function createJoinRequestRouter(service, authService) {
   const auth = authenticate(authService);
   router.get('/lookup', authLimiter(30), auth, validate({ query: schemas.lookup }), async (req, res) =>
     send(req, res, await service.lookup(req.auth, req.validated.query.code)));
+  router.get('/qr', authLimiter(30), auth, validate({ query: schemas.qr }), async (req, res) =>
+    send(req, res, await service.lookupQr(req.auth, req.validated.query.code)));
   router.get('/', auth, async (req, res) => send(req, res, await service.mine(req.auth)));
   router.post('/', authLimiter(20), auth, validate({ body: schemas.request }), async (req, res) => {
     const result = await service.request(req.auth, req.validated.body);
@@ -45,6 +48,10 @@ function createGymJoinRouter(service, authService, authorization) {
     authorization.requireGymAccess, authorization.requireRoles('admin')];
   router.get('/join-code', ...owner({ params: gymParams }), async (req, res) =>
     send(req, res, await service.joinCode(req.auth, req.authorization)));
+  router.get('/check-in-qr', ...owner({ params: gymParams }), async (req, res) =>
+    send(req, res, await service.checkInQr(req.auth, req.authorization)));
+  router.post('/check-in-qr/reset', ...owner({ params: gymParams, body: schemas.empty }), async (req, res) =>
+    send(req, res, await service.checkInQr(req.auth, req.authorization, { reset: true })));
   router.get('/join-requests', ...owner({ params: gymParams, query: schemas.list }), async (req, res) =>
     send(req, res, await service.list(req.auth, req.authorization, req.validated.query.status)));
   router.post('/join-requests/:requestId/approve', ...owner({ params: schemas.gymRequest, body: schemas.empty }),

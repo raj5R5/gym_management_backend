@@ -21,8 +21,8 @@ schema.pre('save', function () { if (!this.isNew) throw new Error('Visits cannot
 schema.pre(['replaceOne', 'findOneAndReplace', 'findOneAndUpdate', 'updateOne', 'updateMany'], function () {
   throw new Error('Visits are append-only');
 });
-// At most one recorded entry per member per gym-local day.
-schema.index({ gymId: 1, memberId: 1, visitDate: 1 }, { unique: true, name: 'visit_member_day_unique' });
+// A member may check in again after 6 hours (gated in visit.service), so a day can hold more than one visit.
+schema.index({ gymId: 1, memberId: 1, visitDate: 1 }, { name: 'visit_member_day' });
 schema.index({ gymId: 1, visitDate: -1, checkedInAt: -1, _id: -1 }, { name: 'visit_gym_day_list' });
 schema.index({ gymId: 1, memberId: 1, checkedInAt: -1, _id: -1 }, { name: 'visit_member_history' });
 

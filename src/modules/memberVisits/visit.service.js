@@ -6,6 +6,8 @@ const { objectId } = require('../gyms/gym.validation');
 const { checkIn, visitListQuery } = require('./visit.validation');
 
 const DAY = 86_400_000;
+// A member can check in again 6 hours after the last check-in.
+const CHECK_IN_GAP_MS = 6 * 60 * 60 * 1000;
 function fail(code, details) {
   const error = new Error('Visit operation failed.'); error.code = code;
   if (details) error.details = details;
@@ -24,9 +26,9 @@ function visitDto(visit) {
 }
 
 function createMemberVisitService({ Gym, MemberProfile, MemberSubscription, Payment, MemberVisit, MembershipFreeze,
-  authorizationService, clock = () => new Date() }) {
+  authorizationService, resolveSelfMember, clock = () => new Date() }) {
   let indexes;
-  // Models never auto-index; the unique per-day index is what makes check-in idempotent.
+  // Models never auto-index; created on first use.
   const ensureIndexes = () => (indexes ??= MemberVisit.createIndexes().catch((error) => { indexes = undefined; throw error; }));
 
   async function scope(auth, authorization) {
@@ -51,42 +53,97 @@ function createMemberVisitService({ Gym, MemberProfile, MemberSubscription, Paym
     return classify(subs, new Map(payments.map((row) => [String(row._id), row.amount])), day);
   }
 
+  /** The latest visit, for "already checked in" answers. */
+  const latestVisit = (gymId, memberId) => MemberVisit.findOne({ gymId, memberId }).sort({ checkedInAt: -1, _id: -1 }).lean();
+
+  /**
+   * Records a visit, at most one per member every 6 hours. The 6-hour slot is
+   * claimed on the member record first, so two quick scans cannot both count.
+   */
+  async function record({ gymId, member, recordedByUserId, method, override, self = false }) {
+    const now = clock();
+    const calendar = await gymCalendar(Gym, gymId, now);
+    const overview = await membershipFor(gymId, member._id, calendar.day);
+    const freeze = overview.membership?.state === 'active' && MembershipFreeze
+      ? await MembershipFreeze.findOne({ gymId, subscriptionId: overview.membership.subscriptionId, status: 'scheduled',
+        startDate: { $lte: calendar.day }, endDate: { $gt: calendar.day } }).select('endDate').lean()
+      : null;
+    // A frozen membership is paused: entering needs the same explicit override.
+    const state = freeze ? 'frozen' : overview.membership?.state ?? 'none';
+    const result = { member: memberDto(member), membership: overview.membership, balancePaise: overview.balancePaise };
+    const nextAfter = (at) => new Date(at.getTime() + CHECK_IN_GAP_MS).toISOString();
+    async function tooSoon() {
+      // A check-in that won the slot a moment ago may still be saving its visit.
+      let latest = await latestVisit(gymId, member._id);
+      for (let wait = 0; wait < 20; wait += 1) {
+        const claim = (await MemberProfile.findOne({ _id: member._id, gymId }).select('lastCheckInAt').lean())?.lastCheckInAt;
+        if (!claim || (latest && latest.checkedInAt.getTime() >= claim.getTime())) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        latest = await latestVisit(gymId, member._id);
+      }
+      if (self) {
+        const last = latest?.checkedInAt ?? member.lastCheckInAt ?? now;
+        fail('CHECK_IN_TOO_SOON', { lastCheckInAt: last.toISOString(), nextCheckInAt: nextAfter(last) });
+      }
+      return { ...result, visit: latest ? visitDto(latest) : null, alreadyCheckedIn: true,
+        nextCheckInAt: latest ? nextAfter(latest.checkedInAt) : null };
+    }
+    // Records from before the 6-hour rule: their latest visit decides.
+    const fresh = await MemberProfile.findOne({ _id: member._id, gymId }).select('lastCheckInAt').lean();
+    if (!fresh?.lastCheckInAt) {
+      const latest = await latestVisit(gymId, member._id);
+      if (latest && now.getTime() - latest.checkedInAt.getTime() < CHECK_IN_GAP_MS) return tooSoon();
+    }
+    if (state !== 'active' && (self || !override)) {
+      fail('MEMBERSHIP_NOT_ACTIVE', { membershipState: state, planName: overview.membership?.planName ?? null,
+        endDate: overview.membership?.endDate ?? null,
+        ...(freeze ? { frozenUntil: freeze.endDate.toISOString().slice(0, 10) } : {}) });
+    }
+    const claimed = await MemberProfile.findOneAndUpdate({ _id: member._id, gymId,
+      $or: [{ lastCheckInAt: { $exists: false } }, { lastCheckInAt: { $lte: new Date(now.getTime() - CHECK_IN_GAP_MS) } }] },
+    { $set: { lastCheckInAt: now } }, { projection: { lastCheckInAt: 1 } }).lean();
+    if (!claimed) return tooSoon();
+    await ensureIndexes();
+    try {
+      const visit = await MemberVisit.create({ gymId, memberId: member._id, recordedByUserId,
+        visitDate: calendar.day, checkedInAt: now, method, membershipState: state, override: state !== 'active' });
+      return { ...result, visit: visitDto(visit.toObject()), alreadyCheckedIn: false, nextCheckInAt: nextAfter(now) };
+    } catch (error) {
+      // Give the slot back so a failed save does not lock the member out.
+      await MemberProfile.updateOne({ _id: member._id, lastCheckInAt: now },
+        claimed.lastCheckInAt ? { $set: { lastCheckInAt: claimed.lastCheckInAt } } : { $unset: { lastCheckInAt: '' } });
+      throw error;
+    }
+  }
+
   return {
     async checkIn(auth, authorization, input) {
       const gymId = await scope(auth, authorization);
       const data = parse(checkIn, input);
       const member = await memberFor(gymId, data.memberId);
       if (member.status !== 'active') fail('MEMBER_NOT_ACTIVE');
-      const now = clock();
-      const calendar = await gymCalendar(Gym, gymId, now);
-      const overview = await membershipFor(gymId, member._id, calendar.day);
-      const freeze = overview.membership?.state === 'active' && MembershipFreeze
-        ? await MembershipFreeze.findOne({ gymId, subscriptionId: overview.membership.subscriptionId, status: 'scheduled',
-          startDate: { $lte: calendar.day }, endDate: { $gt: calendar.day } }).select('endDate').lean()
-        : null;
-      // A frozen membership is paused: entering needs the same explicit override.
-      const state = freeze ? 'frozen' : overview.membership?.state ?? 'none';
-      const result = { member: memberDto(member), membership: overview.membership, balancePaise: overview.balancePaise };
-      const existing = await MemberVisit.findOne({ gymId, memberId: member._id, visitDate: calendar.day }).lean();
-      if (existing) return { ...result, visit: visitDto(existing), alreadyCheckedIn: true };
-      if (state !== 'active' && !data.override) {
-        fail('MEMBERSHIP_NOT_ACTIVE', { membershipState: state, planName: overview.membership?.planName ?? null,
-          endDate: overview.membership?.endDate ?? null,
-          ...(freeze ? { frozenUntil: freeze.endDate.toISOString().slice(0, 10) } : {}) });
-      }
-      await ensureIndexes();
+      return record({ gymId, member, recordedByUserId: auth.user._id, method: data.method, override: data.override });
+    },
+
+    /**
+     * A member scans the gym's QR. The code picks the gym; the signed-in
+     * person must be an active member there with an active membership.
+     */
+    async checkInSelf(auth, code) {
+      const gym = await Gym.findOne({ checkInCode: code, status: 'active' }).select('_id name').lean();
+      if (!gym) fail('GYM_QR_NOT_RECOGNISED');
+      // This person's real access to that gym, then their own member record there.
+      let member;
       try {
-        const visit = await MemberVisit.create({ gymId, memberId: member._id, recordedByUserId: auth.user._id,
-          visitDate: calendar.day, checkedInAt: now, method: data.method, membershipState: state,
-          override: state !== 'active' });
-        return { ...result, visit: visitDto(visit.toObject()), alreadyCheckedIn: false };
+        const access = await authorizationService.requireGymAccess(auth, String(gym._id));
+        member = await resolveSelfMember(auth, access);
       } catch (error) {
-        // A concurrent check-in for the same member and day won the race: return it.
-        if (error.code !== 11000) throw error;
-        const winner = await MemberVisit.findOne({ gymId, memberId: member._id, visitDate: calendar.day }).lean();
-        if (!winner) throw error;
-        return { ...result, visit: visitDto(winner), alreadyCheckedIn: true };
+        if (error.code === 'FORBIDDEN') fail('NOT_A_MEMBER_HERE');
+        throw error;
       }
+      const result = await record({ gymId: gym._id, member, recordedByUserId: auth.user._id, method: 'qr', override: false,
+        self: true });
+      return { ...result, gymName: gym.name };
     },
 
     async today(auth, authorization, query) {

@@ -38,4 +38,14 @@ async function backfillTrainerPhoneKeys(TrainerProfile) {
   return rows.length;
 }
 
-module.exports = { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys };
+/** Visits stopped being one per day (6-hour rule): drop the old unique per-day index. */
+async function dropUniqueVisitDayIndex(MemberVisit) {
+  if (!MemberVisit) return;
+  try {
+    await MemberVisit.collection.dropIndex('visit_member_day_unique');
+  } catch (error) {
+    if (!['IndexNotFound', 'NamespaceNotFound'].includes(error.codeName)) throw error;
+  }
+}
+
+module.exports = { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys, dropUniqueVisitDayIndex };

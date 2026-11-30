@@ -115,6 +115,9 @@ const publicErrors = {
   EMAIL_NOT_SET: [409, 'Add an email address first.'],
   PASSWORD_NOT_SET: [409, 'This account signs in with a phone code and has no password.'],
   ACCOUNT_NEEDS_SIGN_IN_METHOD: [409, 'Keep an email or a verified phone so you can sign in.'],
+  GYM_QR_NOT_RECOGNISED: [404, 'This is not a MuscleDesk gym QR, or the gym has replaced it.'],
+  NOT_A_MEMBER_HERE: [403, 'You are not an active member of this gym.'],
+  CHECK_IN_TOO_SOON: [429, 'You checked in recently. You can check in again 6 hours after your last check-in.'],
   PUSH_UNAVAILABLE: [503, 'Push notifications are not set up on the server.'],
   GYM_CODE_NOT_FOUND: [404, 'No gym has that code. Check it with your gym.'],
   GYM_CODE_UNAVAILABLE: [503, 'A gym code could not be made right now. Try again.'],
@@ -170,7 +173,7 @@ function errorHandler(error, req, res, next) {
 
   // Only allow-listed codes carry structured, non-sensitive details for the client.
   const details = ['MEMBERSHIP_NOT_ACTIVE', 'FREEZE_NOT_ALLOWED', 'DISCOUNT_EXCEEDS_BALANCE', 'DUPLICATE_LEAD',
-    'DUPLICATE_MEMBER_PHONE', 'OTP_RESEND_TOO_SOON', 'OTP_LIMIT_REACHED'].includes(code)
+    'DUPLICATE_MEMBER_PHONE', 'OTP_RESEND_TOO_SOON', 'OTP_LIMIT_REACHED', 'CHECK_IN_TOO_SOON'].includes(code)
     && error.details
     ? { details: error.details } : {};
   return res.status(status).json({

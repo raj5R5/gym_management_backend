@@ -4,7 +4,7 @@ const { createDatabase } = require('./config/database');
 const { createApp, createBootstrapApp } = require('./app');
 const { initializePasswords } = require('./modules/auth/password');
 const { verifyIdentityIndexes, migrateIdentityIndexes } = require('./config/identityIndexes');
-const { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys } = require('./modules/members/member.migrations');
+const { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys, dropUniqueVisitDayIndex } = require('./modules/members/member.migrations');
 
 function flushLogger(logger) {
   return new Promise((resolve, reject) => logger.flush((error) => error ? reject(error) : resolve()));
@@ -98,6 +98,7 @@ async function startServer({
     app = createApp({ config, logger, database });
     if (database.connection?.models?.AuthSession) {
       await dropUniqueMemberCodeIndex(database.connection.models.MemberProfile);
+      await dropUniqueVisitDayIndex(database.connection.models.MemberVisit);
       await Promise.all([
         database.connection.models.AuthSession.createIndexes(),
         database.connection.models.PasswordRecovery?.createIndexes(),
