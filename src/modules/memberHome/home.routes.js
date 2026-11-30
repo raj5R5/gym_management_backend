@@ -14,6 +14,8 @@ function createMemberHomeRouter(service, authService, authorization) {
   router.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); }, authenticate(authService),
     validate({ params: gymParams.passthrough() }), authorization.requireGymAccess, authorization.requireRoles('member'));
   const send = (req, res, data) => res.json({ success: true, data, meta: { requestId: req.id } });
+  router.get('/announcements', validate({ query: empty }), async (req, res) =>
+    send(req, res, await service.memberAnnouncements(req.auth, req.authorization)));
   router.get('/home', validate({ query: empty }), async (req, res) => send(req, res, await service.home(req.auth, req.authorization)));
   router.get('/payments/:paymentId/receipt', validate({ params: receiptParams, query: empty }), async (req, res) =>
     send(req, res, await service.receipt(req.auth, req.authorization, req.params.paymentId)));

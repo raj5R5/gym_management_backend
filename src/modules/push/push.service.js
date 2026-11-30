@@ -19,24 +19,36 @@ function createPushService({ PushDevice, GymAccess, sender, logger, now = () => 
   async function deliver(userIds, message) {
     const result = { phones: 0, sent: 0, failed: 0, codes: [] };
     if (!sender || !userIds.length) return result;
-    try {
-      const devices = await PushDevice.find({ userId: { $in: userIds } }).select('token').limit(500).lean();
-      result.phones = devices.length;
-      if (!devices.length) return result;
-      const tokens = devices.map((device) => device.token);
-      const outcome = await sender.send(tokens, { ...message, data: Object.fromEntries(
-        Object.entries(message.data ?? {}).map(([key, value]) => [key, String(value)])) });
-      // Older senders return only the dead tokens.
-      const dead = Array.isArray(outcome) ? outcome : outcome.dead;
-      if (dead.length) await PushDevice.deleteMany({ token: { $in: dead } });
-      return Array.isArray(outcome) ? { ...result, sent: tokens.length - dead.length }
-        : { ...result, sent: outcome.sent, failed: outcome.failed, codes: outcome.codes };
-    } catch (error) {
-      // The code (e.g. app/invalid-credential, ENOENT) says why, without secrets.
-      const code = error?.code ?? error?.errorInfo?.code ?? error?.name ?? 'unknown';
-      logger?.warn({ kind: message.data?.kind, code: String(code).slice(0, 80) }, 'Push not sent');
-      return { ...result, failed: result.phones, codes: [String(code).slice(0, 80)] };
+    const payload = { ...message, data: Object.fromEntries(
+      Object.entries(message.data ?? {}).map(([key, value]) => [key, String(value)])) };
+    const codes = new Set();
+    function warn(error) {
+      const code = String(error?.code ?? error?.errorInfo?.code ?? error?.name ?? 'unknown').slice(0, 80);
+      codes.add(code);
+      logger?.warn({ kind: message.data?.kind ?? message.data?.type, code }, 'Push not sent');
     }
+    const filter = { userId: { $in: userIds } };
+    // Firebase accepts 500 devices per multicast. A gym can have more devices than users.
+    try {
+      for (;;) {
+        const devices = await PushDevice.find(filter).select('token').sort({ _id: 1 }).limit(500).lean();
+        if (!devices.length) break;
+        const tokens = devices.map((device) => device.token);
+        result.phones += tokens.length;
+        let dead = [];
+        try {
+          const outcome = await sender.send(tokens, payload);
+          dead = Array.isArray(outcome) ? outcome : outcome.dead;
+          result.sent += Array.isArray(outcome) ? tokens.length - dead.length : outcome.sent;
+          result.failed += Array.isArray(outcome) ? dead.length : outcome.failed;
+          for (const code of outcome.codes ?? []) codes.add(code);
+        } catch (error) { result.failed += tokens.length; warn(error); }
+        if (dead.length) await PushDevice.deleteMany({ token: { $in: dead } });
+        if (devices.length < 500) break;
+        filter._id = { $gt: devices.at(-1)._id };
+      }
+    } catch (error) { warn(error); }
+    return { ...result, codes: [...codes] };
   }
   async function sendToUsers(userIds, message) { return (await deliver(userIds, message)).sent; }
   /** Fire and forget: for pushes caused by a request that must not wait or fail. */

@@ -8,9 +8,9 @@ const schema = new Schema({
   memberId: { type: Schema.Types.ObjectId, ref: 'MemberProfile', required: true, immutable: true },
   membershipPlanId: { type: Schema.Types.ObjectId, ref: 'MembershipPlan', required: true, immutable: true },
   previousSubscriptionId: { type: Schema.Types.ObjectId, ref: 'MemberSubscription', immutable: true },
-  // endDate moves only through a recorded freeze (see memberAdjustments):
-  // endDate = startDate + durationDaysSnapshot + frozenDays.
+  // Exclusive end = start + purchased duration + recorded freeze and holiday extensions.
   startDate: date, endDate: { ...date, immutable: false },
+  holidayDays: { type: Number, min: 0, default: 0, validate: Number.isSafeInteger },
   frozenDays: { type: Number, min: 0, default: 0, validate: Number.isSafeInteger },
   status: { type: String, enum: statuses, required: true, default: 'active' },
   planNameSnapshot: { type: String, required: true, immutable: true, minlength: 1, maxlength: 120 },
@@ -26,13 +26,13 @@ schema.pre('validate', function () {
     this.invalidate('previousSubscriptionId', 'A subscription cannot renew itself');
   if (this.startDate && this.endDate && Number.isSafeInteger(this.durationDaysSnapshot)) {
     const expected = new Date(this.startDate);
-    expected.setUTCDate(expected.getUTCDate() + this.durationDaysSnapshot + (this.frozenDays ?? 0));
+    expected.setUTCDate(expected.getUTCDate() + this.durationDaysSnapshot + (this.frozenDays ?? 0) + (this.holidayDays ?? 0));
     if (expected.getTime() !== this.endDate.getTime()) this.invalidate('endDate', 'Invalid subscription period');
   }
 });
 // endDate, price and their adjustment counters behave as immutable for every
-// query update except the freeze/discount service, which opts in explicitly.
-const ADJUSTABLE = ['endDate', 'frozenDays', 'pricePaiseSnapshot', 'discountPaise'];
+// query update except recorded membership adjustments, which opt in explicitly.
+const ADJUSTABLE = ['endDate', 'holidayDays', 'frozenDays', 'pricePaiseSnapshot', 'discountPaise'];
 schema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function () {
   if (this.getOptions().membershipAdjustment === true) return;
   const update = this.getUpdate();

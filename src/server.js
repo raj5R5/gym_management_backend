@@ -20,6 +20,7 @@ async function startServer({
   let server;
   let bootstrapApp;
   let stopDailyPush;
+  let stopAnnouncementDispatcher;
   let bootstrapServer;
   let stopping = false;
   let shutdownPromise;
@@ -67,6 +68,7 @@ async function startServer({
           await app?.locals.recoveryService?.stop();
           await app?.locals.deletionWorker?.stop();
           stopDailyPush?.();
+          await stopAnnouncementDispatcher?.();
           await database.disconnect();
         } catch {
           failed = true;
@@ -130,6 +132,9 @@ async function startServer({
         database.connection.models.PhoneCheck?.createIndexes(),
         database.connection.models.PushDevice?.createIndexes(),
         database.connection.models.DailyPushRun?.createIndexes(),
+        database.connection.models.Announcement?.createIndexes(),
+        database.connection.models.Holiday?.createIndexes(),
+        database.connection.models.HolidayExtension?.createIndexes(),
       ]);
       await backfillMemberPhoneKeys(database.connection.models.MemberProfile, logger);
       await backfillTrainerPhoneKeys(database.connection.models.TrainerProfile);
@@ -166,6 +171,7 @@ async function startServer({
     app.locals.ownerPhotoService?.startCleanup();
     app.locals.deletionWorker?.start();
     stopDailyPush = app.locals.dailyPush?.start();
+    stopAnnouncementDispatcher = app.locals.announcementDispatcher?.start();
     logger.info({ port: config.port }, 'API server started');
     server.on('error', () => {
       logger.error('HTTP server error');

@@ -26,10 +26,11 @@ function subscriptionDto(record, today) {
     || !record.startDate.toISOString().endsWith('T00:00:00.000Z') || !record.endDate.toISOString().endsWith('T00:00:00.000Z')
     || typeof record.planNameSnapshot !== 'string' || !record.planNameSnapshot.length || record.planNameSnapshot.length > 120
     || !Number.isSafeInteger(record.durationDaysSnapshot) || record.durationDaysSnapshot < 1 || record.durationDaysSnapshot > MAX_DURATION_DAYS) fail();
-  // Frozen days extend the end date; older records have none.
+  const holidayDays = record.holidayDays ?? 0;
+  if (!Number.isSafeInteger(holidayDays) || holidayDays < 0) fail();
   const frozenDays = record.frozenDays ?? 0;
   if (!Number.isSafeInteger(frozenDays) || frozenDays < 0) fail();
-  const expected = new Date(record.startDate); expected.setUTCDate(expected.getUTCDate() + record.durationDaysSnapshot + frozenDays);
+  const expected = new Date(record.startDate); expected.setUTCDate(expected.getUTCDate() + record.durationDaysSnapshot + frozenDays + holidayDays);
   if (expected.getTime() !== record.endDate.getTime()) fail();
   return { id: String(record._id), membershipPlanId: String(record.membershipPlanId), planNameSnapshot: record.planNameSnapshot,
     durationDaysSnapshot: record.durationDaysSnapshot, pricePaiseSnapshot: integer(record.pricePaiseSnapshot, MAX_PRICE_PAISE),

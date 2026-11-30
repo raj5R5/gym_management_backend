@@ -107,6 +107,11 @@ const { getPushDeviceModel, getDailyPushRunModel } = require('./modules/push/pus
 const { createPushSender } = require('./modules/push/push.sender');
 const { createPushService } = require('./modules/push/push.service');
 const { createPushDeviceRouter } = require('./modules/push/push.routes');
+const { getAnnouncementModel } = require('./modules/announcements/announcement.model');
+const { createAnnouncementService } = require('./modules/announcements/announcement.service');
+const { createGymAnnouncementRouter } = require('./modules/announcements/announcement.routes');
+const { getHolidayModel, getHolidayExtensionModel } = require('./modules/holidays/holiday.model');
+const { createHolidayService } = require('./modules/holidays/holiday.service');
 const { createDailyPush } = require('./modules/push/push.daily');
 const { createPhoneAuthRouter, createAccountPhoneRouter } = require('./modules/phoneOtp/otp.routes');
 const { createPhoneOtpService } = require('./modules/phoneOtp/otp.service');
@@ -315,6 +320,16 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     app.locals.dailyPush = createDailyPush({ Gym: getGymModel(database.connection), GymAccess: getGymAccessModel(database.connection),
       UserAccount: getUserAccountModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
       DailyPushRun: getDailyPushRunModel(database.connection), notificationService, pushService, logger });
+    const announcements = createAnnouncementService({ Announcement: getAnnouncementModel(database.connection),
+      Gym: getGymModel(database.connection), GymAccess: getGymAccessModel(database.connection),
+      MemberProfile: getMemberProfileModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
+      UserAccount: getUserAccountModel(database.connection), pushService, logger });
+    app.locals.announcementDispatcher = announcements;
+    const Holiday = getHolidayModel(database.connection);
+    const holidays = createHolidayService({ Holiday, HolidayExtension: getHolidayExtensionModel(database.connection),
+      Gym: getGymModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection), announcements });
+    mountRouter('/api/v1/gyms/:gymId', createGymAnnouncementRouter(announcements, holidays, authService,
+      createAuthorizationMiddleware(authorizationService)));
     const joinService = createJoinService({ JoinRequest: getJoinRequestModel(database.connection),
       UserAccount: getUserAccountModel(database.connection), GymAccess: getGymAccessModel(database.connection),
       Gym: getGymModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
@@ -327,7 +342,7 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     mountRouter('/api/v1/gyms/:gymId/phone-checks', createPhoneCheckRouter({ otpService,
       MemberProfile: getMemberProfileModel(database.connection), PhoneCheck: getPhoneCheckModel(database.connection),
       authService, authorization: createAuthorizationMiddleware(authorizationService) }));
-    const visitService = createMemberVisitService({ Gym: getGymModel(database.connection),
+    const visitService = createMemberVisitService({ Holiday, Gym: getGymModel(database.connection),
       MemberProfile: getMemberProfileModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
       Payment: getPaymentModel(database.connection), MemberVisit: getMemberVisitModel(database.connection),
       MembershipFreeze: getMembershipFreezeModel(database.connection), authorizationService,
@@ -360,7 +375,7 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
       resolveSelfMember: createSelfMemberResolver({ MemberProfile: getMemberProfileModel(database.connection), authorizationService }) });
     mountRouter('/api/v1/me/gyms/:gymId', createMemberSelfRouter(createMemberSelfService({ summaryService }), authService,
       createAuthorizationMiddleware(authorizationService)));
-    mountRouter('/api/v1/me/gyms/:gymId', createMemberHomeRouter(createMemberHomeService({ Gym: getGymModel(database.connection),
+    mountRouter('/api/v1/me/gyms/:gymId', createMemberHomeRouter(createMemberHomeService({ Holiday, announcements, Gym: getGymModel(database.connection),
       MemberSubscription: getMemberSubscriptionModel(database.connection), Payment: getPaymentModel(database.connection),
       MemberVisit: getMemberVisitModel(database.connection), MembershipFreeze: getMembershipFreezeModel(database.connection),
       PtPackage: ptModels.getPtPackageModel(database.connection), TrainerProfile: getTrainerProfileModel(database.connection),

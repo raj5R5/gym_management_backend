@@ -173,4 +173,4 @@ function createAdjustmentService({ Gym, MemberSubscription, Payment, MembershipF
     },
   };
 }
-module.exports = { createAdjustmentService, freezeBlocker };
+module.exports = { createAdjustmentService, freezeBlocker, addDays, daysBetween };

@@ -13,7 +13,7 @@ function parseChoices(value) { const parsed = choices.safeParse(value); if (!par
 // them; photo cleanup queues are drained separately so provider assets are removed.
 const gymModels = ['TrainerMemberAssignment', 'Payment', 'MemberSubscription', 'RenewalOperation',
   'MemberOnboardingOperation', 'MemberActivation', 'MembershipPlan', 'TrainerProfile', 'MemberProfile',
-  'MemberPhotoOperation', 'OwnerPhotoOperation', 'OwnerProfile', 'GymAccess'];
+  'MemberPhotoOperation', 'OwnerPhotoOperation', 'OwnerProfile', 'GymAccess', 'Announcement', 'Holiday', 'HolidayExtension'];
 // Retired features whose historical rows remain in MongoDB without a registered model.
 const legacyCollections = ['attendances', 'branches'];
 const summaryModels = ['MemberProfile', 'TrainerProfile', 'MembershipPlan', 'MemberSubscription', 'Payment', 'GymAccess'];

@@ -117,6 +117,11 @@ const publicErrors = {
   ACCOUNT_NEEDS_SIGN_IN_METHOD: [409, 'Keep an email or a verified phone so you can sign in.'],
   GYM_QR_NOT_RECOGNISED: [404, 'This is not a MuscleDesk gym QR, or the gym has replaced it.'],
   NOT_A_MEMBER_HERE: [403, 'You are not an active member of this gym.'],
+  ANNOUNCEMENT_NOT_SCHEDULED: [409, 'Only a scheduled announcement can be cancelled.'],
+  HOLIDAY_OVERLAPS: [409, 'These dates overlap another gym holiday.'],
+  HOLIDAY_PLANS_EXTENDED: [409, 'This holiday already extended membership plans.'],
+  HOLIDAY_STARTED: [409, 'This holiday has already started.'],
+  GYM_CLOSED_TODAY: [409, 'The gym is closed today.'],
   CHECK_IN_TOO_SOON: [429, 'You checked in recently. You can check in again 6 hours after your last check-in.'],
   PUSH_UNAVAILABLE: [503, 'Push notifications are not set up on the server.'],
   GYM_CODE_NOT_FOUND: [404, 'No gym has that code. Check it with your gym.'],
@@ -173,7 +178,7 @@ function errorHandler(error, req, res, next) {
 
   // Only allow-listed codes carry structured, non-sensitive details for the client.
   const details = ['MEMBERSHIP_NOT_ACTIVE', 'FREEZE_NOT_ALLOWED', 'DISCOUNT_EXCEEDS_BALANCE', 'DUPLICATE_LEAD',
-    'DUPLICATE_MEMBER_PHONE', 'OTP_RESEND_TOO_SOON', 'OTP_LIMIT_REACHED', 'CHECK_IN_TOO_SOON'].includes(code)
+    'DUPLICATE_MEMBER_PHONE', 'OTP_RESEND_TOO_SOON', 'OTP_LIMIT_REACHED', 'CHECK_IN_TOO_SOON', 'GYM_CLOSED_TODAY'].includes(code)
     && error.details
     ? { details: error.details } : {};
   return res.status(status).json({

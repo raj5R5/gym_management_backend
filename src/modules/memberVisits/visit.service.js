@@ -25,7 +25,7 @@ function visitDto(visit) {
     membershipState: visit.membershipState, override: visit.override };
 }
 
-function createMemberVisitService({ Gym, MemberProfile, MemberSubscription, Payment, MemberVisit, MembershipFreeze,
+function createMemberVisitService({ Holiday, Gym, MemberProfile, MemberSubscription, Payment, MemberVisit, MembershipFreeze,
   authorizationService, resolveSelfMember, clock = () => new Date() }) {
   let indexes;
   // Models never auto-index; created on first use.
@@ -63,6 +63,11 @@ function createMemberVisitService({ Gym, MemberProfile, MemberSubscription, Paym
   async function record({ gymId, member, recordedByUserId, method, override, self = false }) {
     const now = clock();
     const calendar = await gymCalendar(Gym, gymId, now);
+    if (self) {
+      const closure = await Holiday.findOne({ gymId, status: 'active', startDate: { $lte: calendar.day },
+        endDate: { $gte: calendar.day } }).select('title endDate').lean();
+      if (closure) fail('GYM_CLOSED_TODAY', { title: closure.title, endDate: label(closure.endDate) });
+    }
     const overview = await membershipFor(gymId, member._id, calendar.day);
     const freeze = overview.membership?.state === 'active' && MembershipFreeze
       ? await MembershipFreeze.findOne({ gymId, subscriptionId: overview.membership.subscriptionId, status: 'scheduled',
