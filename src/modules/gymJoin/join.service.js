@@ -22,7 +22,7 @@ function dto(request, gymName) {
  * (which links or creates their record) or rejects.
  */
 function createJoinService({ JoinRequest, UserAccount, GymAccess, Gym, MemberProfile, TrainerProfile,
-  authorizationService, linker, now = () => new Date() }) {
+  authorizationService, linker, pushService, now = () => new Date() }) {
   async function admin(auth, authorization) {
     authorizationService.requireRoles(auth, authorization, ['admin'], authorization?.gymId);
     const scope = await authorizationService.requireGymAccess(auth, authorization.gymId);
@@ -109,6 +109,8 @@ function createJoinService({ JoinRequest, UserAccount, GymAccess, Gym, MemberPro
       if (linked.some((item) => item.gymId === String(gym._id))) return { status: 'linked', gymName: gym.name, linked };
       try {
         const created = await JoinRequest.create({ gymId: gym._id, userId: user._id, role, name, phone: user.phone });
+        pushService?.notifyOwners(gym._id, { title: gym.name, body: `${name} wants to join as a ${role}`,
+          data: { kind: 'join', route: '/home/more/join-requests' } });
         return { status: 'pending', request: dto(created.toObject(), gym.name) };
       } catch (error) {
         if (error.code === 11000) fail('JOIN_REQUEST_PENDING');
@@ -134,9 +136,11 @@ function createJoinService({ JoinRequest, UserAccount, GymAccess, Gym, MemberPro
     },
     async approve(auth, authorization, requestId) {
       const gymId = await admin(auth, authorization);
-      return transaction(async (session) => {
+      let askerId;
+      const result = await transaction(async (session) => {
         const request = await JoinRequest.findOne({ _id: requestId, gymId, status: 'pending' }).session(session).lean();
         if (!request) fail('JOIN_REQUEST_NOT_FOUND');
+        askerId = request.userId;
         const user = await UserAccount.findById(request.userId).session(session).lean();
         if (!user || user.status !== 'active' || !user.phoneKey) fail('JOIN_REQUEST_ACCOUNT_UNAVAILABLE');
         if (await GymAccess.exists({ userId: user._id, gymId }).session(session)) fail('ALREADY_IN_GYM');
@@ -150,6 +154,10 @@ function createJoinService({ JoinRequest, UserAccount, GymAccess, Gym, MemberPro
         if (!updated) fail('JOIN_REQUEST_NOT_FOUND');
         return { ...dto(updated), ...(link.memberId ? { memberId: String(link.memberId) } : { trainerId: String(link.trainerId) }) };
       });
+      // Told only after the approval is saved.
+      const gym = await Gym.findById(gymId).select('name').lean();
+      pushService?.notify([askerId], { title: gym?.name ?? 'Your gym', body: 'You are in! Open the app to see your gym.', data: { kind: 'joined', route: '/home' } });
+      return result;
     },
     async reject(auth, authorization, requestId, reason) {
       const gymId = await admin(auth, authorization);
@@ -157,6 +165,10 @@ function createJoinService({ JoinRequest, UserAccount, GymAccess, Gym, MemberPro
         { $set: { status: 'rejected', decidedAt: now(), decidedByUserId: auth.user._id, ...(reason ? { reason } : {}) } },
         { returnDocument: 'after' }).lean();
       if (!updated) fail('JOIN_REQUEST_NOT_FOUND');
+      const gym = await Gym.findById(gymId).select('name').lean();
+      pushService?.notify([updated.userId], { title: gym?.name ?? 'Your gym',
+        body: reason ? `Your request to join was not accepted: ${reason}` : 'Your request to join was not accepted.',
+        data: { kind: 'join-declined', route: '/home' } });
       return dto(updated);
     },
   };

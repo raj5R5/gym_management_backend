@@ -19,8 +19,10 @@ const name = (member) => personName(member).trim();
 function createNotificationService({ overviewService, Lead, PaymentClaim, MemberProfile, NotificationSeen, JoinRequest,
   clock = () => new Date() }) {
   async function items(auth, authorization) {
-    const { calendar, rows } = await overviewService.allRows(auth, authorization);
-    const gymId = new Types.ObjectId(String(authorization.gymId));
+    return gymItems(await overviewService.allRows(auth, authorization), authorization.gymId);
+  }
+  async function gymItems({ calendar, rows }, gymIdText) {
+    const gymId = new Types.ObjectId(String(gymIdText));
     const today = calendar.day;
     const list = [];
     for (const row of rows) {
@@ -38,7 +40,7 @@ function createNotificationService({ overviewService, Lead, PaymentClaim, Member
         list.push({ key: `expired:${membership.subscriptionId}`, kind: 'expired', severity: 'high',
           title: `${who.name}'s ${membership.planName} expired ${ago <= 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}`,
           detail: 'Renew to keep them training.', date: membership.endDate, member: who,
-          subscriptionId: membership.subscriptionId, planName: membership.planName });
+          subscriptionId: membership.subscriptionId, planName: membership.planName, daysSinceExpiry: ago });
       }
       if (row.balancePaise > 0) {
         list.push({ key: `dues:${member.id}:${row.balancePaise}`, kind: 'dues', severity: 'high',
@@ -113,6 +115,10 @@ function createNotificationService({ overviewService, Lead, PaymentClaim, Member
       const counts = {};
       for (const item of data) counts[item.kind] = (counts[item.kind] ?? 0) + 1;
       return { today: calendar.label, unread: data.filter((item) => item.unread).length, counts, data };
+    },
+    /** Trusted server use only (no access check): what needs attention in one gym today. */
+    async itemsForGym(gymId) {
+      return (await gymItems(await overviewService.rowsForGym(gymId), gymId)).list;
     },
     /** Marks everything listed right now as seen. */
     async markSeen(auth, authorization) {

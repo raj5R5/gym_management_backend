@@ -140,7 +140,11 @@ function createMemberOverviewService({ Gym, MemberProfile, MemberSubscription, P
     authorizationService.requireRoles(auth, authorization, ['admin'], authorization?.gymId);
     const current = await authorizationService.requireGymAccess(auth, authorization.gymId);
     authorizationService.requireRoles(auth, current, ['admin'], authorization.gymId);
-    const gymId = new Types.ObjectId(current.gymId);
+    return this.rowsForGym(current.gymId);
+    },
+    /** Trusted server use only (no access check): the same rows for one gym. */
+    async rowsForGym(gymIdText) {
+    const gymId = new Types.ObjectId(String(gymIdText));
     const calendar = await gymCalendar(Gym, gymId);
 
     const [members, subscriptions, payments, visits, freezes] = await Promise.all([

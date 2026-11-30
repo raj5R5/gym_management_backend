@@ -5,3 +5,7 @@ node_modules/
 coverage/
 *.log
 .DS_Store
+
+# Firebase service account keys never belong in the repository.
+*firebase-adminsdk*.json
+firebase-admin*.json

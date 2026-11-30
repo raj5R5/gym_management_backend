@@ -103,6 +103,11 @@ const { createAccountSecurityService } = require('./modules/accountSecurity/secu
 const { createAccountSecurityRouter } = require('./modules/accountSecurity/security.routes');
 const { getLoginThrottleModel, getEmailVerificationModel } = require('./modules/accountSecurity/security.model');
 const { createAuthRouter } = require('./modules/auth/auth.routes');
+const { getPushDeviceModel, getDailyPushRunModel } = require('./modules/push/push.model');
+const { createPushSender } = require('./modules/push/push.sender');
+const { createPushService } = require('./modules/push/push.service');
+const { createPushDeviceRouter } = require('./modules/push/push.routes');
+const { createDailyPush } = require('./modules/push/push.daily');
 const { createPhoneAuthRouter, createAccountPhoneRouter } = require('./modules/phoneOtp/otp.routes');
 const { createPhoneOtpService } = require('./modules/phoneOtp/otp.service');
 const { createOtpProvider } = require('./modules/phoneOtp/otp.provider');
@@ -134,7 +139,7 @@ const { createGymAccessService } = require('./modules/gymAccess/gymAccess.servic
 const { createGymAccessRouter } = require('./modules/gymAccess/gymAccess.routes');
 
 function buildApp({ config, logger = createLogger(config), database, photoStorage, ownerPhotoStorage, recoveryDelivery, otpProvider,
-  bootstrap = false } = {}) {
+  pushSender, bootstrap = false } = {}) {
   const app = express();
   const mountRouter = (path, ...handlers) => app.use(path, routeTemplatePrefix(path), ...handlers);
   app.disable('x-powered-by');
@@ -212,6 +217,12 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
       loginThrottle: createLoginThrottle(getLoginThrottleModel(database.connection)),
     });
     mountRouter('/api/v1/auth', createAuthRouter(authService, config));
+    const pushService = createPushService({ PushDevice: getPushDeviceModel(database.connection),
+      GymAccess: getGymAccessModel(database.connection), logger,
+      sender: pushSender === undefined ? createPushSender(config, { logger }) : pushSender });
+    app.locals.pushService = pushService;
+    mountRouter('/api/v1/account', createPushDeviceRouter(pushService, authService));
+    getDailyPushRunModel(database.connection);
     const otpService = createPhoneOtpService({ PhoneOtp: getPhoneOtpModel(database.connection),
       PhoneSignupTicket: getPhoneSignupTicketModel(database.connection),
       provider: otpProvider === undefined ? createOtpProvider(config, { logger }) : otpProvider });
@@ -295,15 +306,19 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
       authorizationService });
     mountRouter('/api/v1/gyms/:gymId/member-overview', createMemberOverviewRouter(overviewService, authService,
       createAuthorizationMiddleware(authorizationService)));
-    mountRouter('/api/v1/gyms/:gymId/notifications', createNotificationRouter(createNotificationService({
+    const notificationService = createNotificationService({
       overviewService, Lead: getLeadModel(database.connection), PaymentClaim: getPaymentClaimModel(database.connection),
       MemberProfile: getMemberProfileModel(database.connection), JoinRequest: getJoinRequestModel(database.connection),
-      NotificationSeen: getNotificationSeenModel(database.connection) }), authService,
-    createAuthorizationMiddleware(authorizationService)));
+      NotificationSeen: getNotificationSeenModel(database.connection) });
+    mountRouter('/api/v1/gyms/:gymId/notifications', createNotificationRouter(notificationService, authService,
+      createAuthorizationMiddleware(authorizationService)));
+    app.locals.dailyPush = createDailyPush({ Gym: getGymModel(database.connection), GymAccess: getGymAccessModel(database.connection),
+      UserAccount: getUserAccountModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
+      DailyPushRun: getDailyPushRunModel(database.connection), notificationService, pushService, logger });
     const joinService = createJoinService({ JoinRequest: getJoinRequestModel(database.connection),
       UserAccount: getUserAccountModel(database.connection), GymAccess: getGymAccessModel(database.connection),
       Gym: getGymModel(database.connection), MemberProfile: getMemberProfileModel(database.connection),
-      TrainerProfile: getTrainerProfileModel(database.connection), authorizationService, linker });
+      TrainerProfile: getTrainerProfileModel(database.connection), authorizationService, linker, pushService });
     mountRouter('/api/v1/join-requests', createJoinRequestRouter(joinService, authService));
     mountRouter('/api/v1/gyms/:gymId', createGymJoinRouter(joinService, authService, createAuthorizationMiddleware(authorizationService)));
     mountRouter('/api/v1/gyms/:gymId/members/:memberId/phone-verification', createMemberPhoneRouter({ otpService,
@@ -379,7 +394,7 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     const paymentClaimService = createPaymentClaimService({ Gym: getGymModel(database.connection),
       PaymentClaim: getPaymentClaimModel(database.connection), MemberSubscription: getMemberSubscriptionModel(database.connection),
       Payment: getPaymentModel(database.connection), MemberProfile: getMemberProfileModel(database.connection), paymentService,
-      authorizationService,
+      authorizationService, pushService,
       resolveSelfMember: createSelfMemberResolver({ MemberProfile: getMemberProfileModel(database.connection), authorizationService }) });
     mountRouter('/api/v1/me/gyms/:gymId/payment-claims', createMemberClaimRouter(paymentClaimService, authService,
       createAuthorizationMiddleware(authorizationService)));

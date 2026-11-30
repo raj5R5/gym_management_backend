@@ -18,7 +18,7 @@ const dto = (claim) => ({ id: String(claim._id), amountPaise: claim.amountPaise,
  * cancelled-membership checks are the same as a payment recorded at the desk.
  */
 function createPaymentClaimService({ Gym, PaymentClaim, MemberSubscription, Payment, MemberProfile, paymentService,
-  authorizationService, resolveSelfMember }) {
+  authorizationService, resolveSelfMember, pushService }) {
   let indexes;
   const ensureIndexes = () => (indexes ??= PaymentClaim.createIndexes().catch((error) => { indexes = undefined; throw error; }));
   async function adminScope(auth, authorization) {
@@ -52,8 +52,12 @@ function createPaymentClaimService({ Gym, PaymentClaim, MemberSubscription, Paym
       if (!subscriptionId || input.amountPaise > availablePaise) fail('CLAIM_EXCEEDS_DUE');
       await ensureIndexes();
       try {
-        return dto((await PaymentClaim.create({ gymId, memberId: member._id, subscriptionId, amountPaise: input.amountPaise,
-          reference: input.reference, createdByUserId: auth.user._id })).toObject());
+        const claim = await PaymentClaim.create({ gymId, memberId: member._id, subscriptionId, amountPaise: input.amountPaise,
+          reference: input.reference, createdByUserId: auth.user._id });
+        pushService?.notifyOwners(gymId, { title: 'UPI payment reported',
+          body: `${personName(member)} says they paid ₹${(input.amountPaise / 100).toLocaleString('en-IN')} by UPI. Check and confirm.`,
+          data: { kind: 'claim', route: '/home/payment-claims' } });
+        return dto(claim.toObject());
       } catch (error) {
         if (error?.code === 11000) fail('DUPLICATE_CLAIM_REFERENCE');
         throw error;

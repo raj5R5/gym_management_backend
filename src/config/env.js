@@ -49,6 +49,10 @@ const envSchema = z.object({
   BLACKSMS_API_KEY: z.string().min(8).max(512).optional().or(z.literal('')),
   // The approved sender ID BLACKSMS sends codes from. Without it codes are not sent.
   BLACKSMS_SENDER_ID: z.string().regex(/^[A-Za-z0-9]{1,20}$/).optional().or(z.literal('')),
+  // Phone push notifications. fcm: Firebase Cloud Messaging with the service
+  // account file at FIREBASE_CREDENTIALS_FILE (outside the project, never committed).
+  PUSH_PROVIDER: z.enum(['fcm', 'disabled']).default('disabled'),
+  FIREBASE_CREDENTIALS_FILE: z.string().max(1024).regex(/^\/[^\0]+\.json$/).optional().or(z.literal('')),
   API_BIND_HOST: z.string().refine((value) => Boolean(isIP(value))).optional(),
   TRUSTED_PROXIES: z.string().default('').transform((value) =>
     value.split(',').map((address) => address.trim()).filter(Boolean)
@@ -81,6 +85,9 @@ const envSchema = z.object({
     for (const key of ['ACCOUNT_DELETION_NOTICE_KEY', 'RECOVERY_SMTP_USER', 'RECOVERY_SMTP_PASSWORD', 'RECOVERY_EMAIL_FROM']) {
       if (!env[key]) context.addIssue({ code: 'custom', path: [key], message: 'Required when account deletion automation is enabled' });
     }
+  }
+  if (env.PUSH_PROVIDER === 'fcm' && !env.FIREBASE_CREDENTIALS_FILE) {
+    context.addIssue({ code: 'custom', path: ['FIREBASE_CREDENTIALS_FILE'], message: 'Required when PUSH_PROVIDER is fcm' });
   }
   if (env.OTP_PROVIDER === 'blacksms' && !env.BLACKSMS_API_KEY) {
     context.addIssue({ code: 'custom', path: ['BLACKSMS_API_KEY'], message: 'Required when OTP_PROVIDER is blacksms' });
@@ -116,6 +123,7 @@ function loadConfig(environment = process.env) {
       noticeKey: result.data.ACCOUNT_DELETION_NOTICE_KEY ? Buffer.from(result.data.ACCOUNT_DELETION_NOTICE_KEY, 'hex') : null }),
     otp: Object.freeze({ provider: result.data.OTP_PROVIDER, blackSmsApiKey: result.data.BLACKSMS_API_KEY || undefined,
       blackSmsSenderId: result.data.BLACKSMS_SENDER_ID || undefined }),
+    push: Object.freeze({ provider: result.data.PUSH_PROVIDER, credentialsFile: result.data.FIREBASE_CREDENTIALS_FILE || undefined }),
     cloudinary: Object.freeze({ cloudName: result.data.CLOUDINARY_CLOUD_NAME,
       apiKey: result.data.CLOUDINARY_API_KEY, apiSecret: result.data.CLOUDINARY_API_SECRET }),
     jwtAccessSecret: result.data.JWT_ACCESS_SECRET,
