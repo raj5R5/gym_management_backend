@@ -123,6 +123,14 @@ test('admin receives a complete empty operational summary without a new collecti
   assert.equal((await send('get', summaryPath(), token)).headers['cache-control'], 'no-store');
 });
 
+test('the summary says whether the member phone is verified', async () => {
+  const token = await login();
+  assert.equal((await summary(token)).member.phoneVerified, false);
+  await models.MemberProfile.collection.updateOne({ _id: memberA._id }, { $set: { phoneVerifiedAt: new Date() } });
+  // The owner's member page reads this; without it "Verify phone" never goes away.
+  assert.equal((await summary(token)).member.phoneVerified, true);
+});
+
 test('authentication, member role and unknown IDs deny summary access', async () => {
   error(await send('get', summaryPath()), 401, 'INVALID_AUTHENTICATION');
   error(await send('get', summaryPath(), await login(member)), 403, 'FORBIDDEN');

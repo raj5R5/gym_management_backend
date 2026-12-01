@@ -56,7 +56,7 @@ function createMemberSummaryService({ MemberProfile, Gym, TrainerProfile, Traine
       if (!await TrainerMemberAssignment.exists({ gymId: current.gymId, trainerId: trainers[0]._id, memberId: id, status: 'active' })) fail('MEMBER_NOT_FOUND');
     }
     const member = await MemberProfile.findOne({ _id: id, gymId: current.gymId })
-      .select('gymId photoUrl photoPublicId photoRevision memberCode firstName lastName phone status dateOfBirth gender address emergencyContact createdAt updatedAt').lean();
+      .select('gymId photoUrl photoPublicId photoRevision memberCode firstName lastName phone phoneVerifiedAt status dateOfBirth gender address emergencyContact createdAt updatedAt').lean();
     if (!member) fail('MEMBER_NOT_FOUND'); return { member, gymId: new Types.ObjectId(current.gymId) };
   }
   function subscriptionLinks(gymId) {
