@@ -61,11 +61,12 @@ const post = (path, body, bearer) => {
 const get = (path, bearer) => request(app).get(path).set('Authorization', `Bearer ${bearer}`);
 const ownerToken = async () => (await post('/api/v1/auth/login', { email: 'owner@example.com', password, client: 'mobile' })).body.data.accessToken;
 async function phoneAccount(phone, displayName = 'Asha Verma') {
-  await models.PhoneOtp.updateMany({}, { $set: { lastSentAt: new Date(Date.now() - 61000) } });
-  await post('/api/v1/auth/otp/request', { phone });
+  assert.equal((await post('/api/v1/auth/otp/request', { phone })).status, 200);
   const verified = (await post('/api/v1/auth/otp/verify', { phone, code: '246810' })).body.data;
-  if (verified.status === 'signed_in') return verified;
-  return (await post('/api/v1/auth/phone/register-account', { signupToken: verified.signupToken, displayName })).body.data;
+  assert.equal(verified.status, 'new_account');
+  const registered = await post('/api/v1/auth/phone/register-account', { signupToken: verified.signupToken, displayName, password });
+  assert.equal(registered.status, 200);
+  return registered.body.data;
 }
 // Pushes caused by a request are sent after it answers.
 async function settle() {

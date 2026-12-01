@@ -3,26 +3,26 @@ const { z } = require('zod');
 const validate = require('../../middleware/validate');
 const authenticate = require('../../middleware/authenticate');
 const { authLimiter } = require('../auth/auth.routes');
-const { mobile, displayPhone } = require('./phone');
+const { mobile, displayPhone, otpCode: code } = require('./phone');
+const { password } = require('../auth/auth.validation');
 const { createUserAccount } = require('../userAccounts/userAccount.validation');
 const { createGym, contact } = require('../gyms/gym.validation');
 
-const code = z.string().regex(/^\d{4,8}$/);
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const schemas = {
   request: z.strictObject({ phone: mobile }),
   verify: z.strictObject({ phone: mobile, code, client: z.literal('mobile').optional() }),
-  registerAccount: z.strictObject({ signupToken: token, displayName: z.string().trim().min(1).max(120),
+  registerAccount: z.strictObject({ signupToken: token, displayName: z.string().trim().min(1).max(120), password,
     client: z.literal('mobile').optional() }),
   registerOwner: z.strictObject({ signupToken: token,
-    ownerFullName: createUserAccount.shape.displayName.unwrap(), gymName: createGym.shape.name,
+    ownerFullName: createUserAccount.shape.displayName.unwrap(), gymName: createGym.shape.name, password,
     email: createUserAccount.shape.email.optional(), gymContactPhone: contact.shape.phone,
     client: z.literal('mobile').optional() }),
   confirm: z.strictObject({ phone: mobile, code }),
   empty: z.strictObject({}),
 };
 function noStore(_req, res, next) { res.setHeader('Cache-Control', 'no-store'); next(); }
-// Phone sign-in is for the mobile app: refresh tokens are returned in the body.
+// Phone registration returns refresh tokens in the body for the mobile app.
 function mobileOnly(req, _res, next) {
   if (req.headers.origin) { const error = new Error('Origin not allowed.'); error.code = 'CORS_ORIGIN_DENIED'; return next(error); }
   return next();
@@ -35,7 +35,7 @@ function tokens(req, res, status, result) {
   return send(req, res, { status, ...data });
 }
 
-/** Public: request a code, verify it to sign in, or create an owner account. */
+/** Public phone verification and registration. */
 function createPhoneAuthRouter({ otpService, authService, registrationService, linker }) {
   const router = Router();
   router.use(['/otp', '/phone'], noStore, mobileOnly);
@@ -44,13 +44,7 @@ function createPhoneAuthRouter({ otpService, authService, registrationService, l
   });
   router.post('/otp/verify', authLimiter(30), validate({ body: schemas.verify }), async (req, res) => {
     const { phone, code: entered } = req.validated.body;
-    await otpService.verify({ phoneKey: phone, purpose: 'signin', code: entered });
-    // Records a gym made for this number are linked before the session starts.
-    const signedIn = await authService.signInVerifiedPhone(phone, 'mobile', audit(req),
-      linker ? (userId) => linker.linkForPhone(userId) : undefined);
-    if (signedIn) return tokens(req, res, 'signed_in', signedIn);
-    // A new number: the ticket lets this person create an account for it.
-    return send(req, res, { status: 'new_account', phone: displayPhone(phone), ...await otpService.issueSignupTicket(phone) });
+    return send(req, res, await otpService.verifySignup(phone, entered));
   });
   // A member or trainer: an account for the verified phone, linked to any gym
   // records made for it. With none, they can ask a gym to let them join.

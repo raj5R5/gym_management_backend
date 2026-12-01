@@ -50,11 +50,12 @@ const post = (path, body, bearer) => {
 const get = (path, bearer) => request(app).get(path).set('Authorization', `Bearer ${bearer}`);
 const ownerToken = async () => (await post('/api/v1/auth/login', { email: 'owner@example.com', password, client: 'mobile' })).body.data.accessToken;
 async function phoneAccount(phone) {
-  await models.PhoneOtp.updateMany({}, { $set: { lastSentAt: new Date(Date.now() - 61000) } });
-  await post('/api/v1/auth/otp/request', { phone });
+  assert.equal((await post('/api/v1/auth/otp/request', { phone })).status, 200);
   const verified = (await post('/api/v1/auth/otp/verify', { phone, code: '246810' })).body.data;
-  if (verified.status === 'signed_in') return verified;
-  return (await post('/api/v1/auth/phone/register-account', { signupToken: verified.signupToken, displayName: 'Ravi' })).body.data;
+  assert.equal(verified.status, 'new_account');
+  const registered = await post('/api/v1/auth/phone/register-account', { signupToken: verified.signupToken, displayName: 'Ravi', password });
+  assert.equal(registered.status, 200);
+  return registered.body.data;
 }
 /** A member with an active plan, linked to a phone account that has signed in. */
 async function memberWithApp({ phone = '9876543210', startOffset = -5, days = 30 } = {}) {
@@ -130,7 +131,9 @@ test('expired plans, other people and unknown codes cannot check in', async () =
   const stranger = await phoneAccount('9000000009');
   assert.equal((await scan(code, stranger.accessToken)).body.error.code, 'NOT_A_MEMBER_HERE');
   await models.GymAccess.create({ userId: stranger.user.id, gymId: gym._id, role: 'trainer', status: 'active' });
-  assert.equal((await scan(code, (await phoneAccount('9000000009')).accessToken)).body.error.code, 'NOT_A_MEMBER_HERE');
+  const signedIn = await post('/api/v1/auth/login', { phone: '9000000009', password });
+  assert.equal(signedIn.status, 200);
+  assert.equal((await scan(code, signedIn.body.data.accessToken)).body.error.code, 'NOT_A_MEMBER_HERE');
   assert.equal((await scan('x'.repeat(32), expired.token)).body.error.code, 'GYM_QR_NOT_RECOGNISED');
   assert.equal((await scan('short', expired.token)).body.error.code, 'VALIDATION_ERROR');
   assert.equal((await scan(code)).status, 401);
@@ -145,7 +148,8 @@ test('the owner checks a member in by hand once per 6 hours too', async () => {
   assert.equal(again.status, 200); assert.equal(again.body.data.alreadyCheckedIn, true);
   assert.equal(again.body.data.visit.id, first.body.data.visit.id);
   const { code } = await gymQr(bearer);
-  const { token } = { token: (await phoneAccount('9876543210')).accessToken };
+  // The member already has an account: they log in with phone and password.
+  const { token } = { token: (await post('/api/v1/auth/login', { phone: '9876543210', password })).body.data.accessToken };
   assert.equal((await scan(code, token)).body.error.code, 'CHECK_IN_TOO_SOON', 'the 6 hours count from any check-in');
 });
 

@@ -1,10 +1,11 @@
 # Account security
 
 ## Sign-in lockout
-Five wrong passwords in a row for one email lock that email for 15 minutes
-(`429 ACCOUNT_TEMPORARILY_LOCKED`). Unknown emails are counted the same way, so a
-lock never reveals whether an account exists. A successful sign-in clears the
-count. Counts are stored per email digest (`loginthrottles`, expire after a day).
+Five wrong passwords in a row for one email or phone number lock that identifier
+for 15 minutes (`429 ACCOUNT_TEMPORARILY_LOCKED`). Unknown identifiers are
+counted the same way, so a lock never reveals whether an account exists.
+A successful login clears the count for the identifier used. Counts are stored
+per normalized identifier digest (`loginthrottles`, expire after a day).
 The per-IP limit on `/auth/login` still applies on top.
 
 ## Signed-in endpoints (`/api/v1/account`, bearer token)

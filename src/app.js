@@ -218,14 +218,17 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
 
   let authService;
   if (typeof database?.connection?.model === 'function') {
+    const UserAccount = getUserAccountModel(database.connection);
+    const linker = createProfileLinker({ UserAccount,
+      GymAccess: getGymAccessModel(database.connection), Gym: getGymModel(database.connection),
+      MemberProfile: getMemberProfileModel(database.connection), TrainerProfile: getTrainerProfileModel(database.connection), logger });
     authService = createAuthService({
-      UserAccount: getUserAccountModel(database.connection),
+      UserAccount,
       GymAccess: getGymAccessModel(database.connection), Gym: getGymModel(database.connection),
       AuthSession: getAuthSessionModel(database.connection),
       RefreshTokenRecord: getRefreshTokenModel(database.connection), config, logger,
-      loginThrottle: createLoginThrottle(getLoginThrottleModel(database.connection)),
+      loginThrottle: createLoginThrottle(getLoginThrottleModel(database.connection)), linker,
     });
-    mountRouter('/api/v1/auth', createAuthRouter(authService, config));
     const pushService = createPushService({ PushDevice: getPushDeviceModel(database.connection),
       GymAccess: getGymAccessModel(database.connection), logger,
       sender: pushSender === undefined ? createPushSender(config, { logger }) : pushSender });
@@ -236,13 +239,10 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
     app.locals.pushService = pushService;
     mountRouter('/api/v1/account', createPushDeviceRouter(pushService, authService));
     getDailyPushRunModel(database.connection);
-    const otpService = createPhoneOtpService({ PhoneOtp: getPhoneOtpModel(database.connection),
+    const otpService = createPhoneOtpService({ UserAccount, PhoneOtp: getPhoneOtpModel(database.connection),
       PhoneSignupTicket: getPhoneSignupTicketModel(database.connection),
       provider: otpProvider === undefined ? createOtpProvider(config, { logger }) : otpProvider });
     app.locals.otpService = otpService;
-    const linker = createProfileLinker({ UserAccount: getUserAccountModel(database.connection),
-      GymAccess: getGymAccessModel(database.connection), Gym: getGymModel(database.connection),
-      MemberProfile: getMemberProfileModel(database.connection), TrainerProfile: getTrainerProfileModel(database.connection), logger });
     mountRouter('/api/v1/account', createAccountPhoneRouter({ otpService, authService,
       UserAccount: getUserAccountModel(database.connection), linker }));
     const securityDelivery = recoveryDelivery ?? createRecoveryDelivery(config);
@@ -252,9 +252,10 @@ function buildApp({ config, logger = createLogger(config), database, photoStorag
       EmailVerification: getEmailVerificationModel(database.connection), delivery: securityDelivery, logger }), authService));
     const recoveryService = createRecoveryService({ UserAccount: getUserAccountModel(database.connection),
       AuthSession: getAuthSessionModel(database.connection), RefreshTokenRecord: getRefreshTokenModel(database.connection),
-      PasswordRecovery: getPasswordRecoveryModel(database.connection), delivery: securityDelivery,
+      PasswordRecovery: getPasswordRecoveryModel(database.connection), delivery: securityDelivery, otpService,
       ttl: config.recovery?.ttl ?? 900, logger });
     app.locals.recoveryService = recoveryService;
+    mountRouter('/api/v1/auth', createAuthRouter(authService, config, recoveryService));
     mountRouter('/api/v1/auth', createRecoveryRouter(recoveryService));
     // Internal cases have no HTTP completion/admin endpoint.
     getDeletionFulfillmentModel(database.connection);

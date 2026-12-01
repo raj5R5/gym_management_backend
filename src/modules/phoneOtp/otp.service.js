@@ -1,6 +1,7 @@
 const { randomBytes } = require('node:crypto');
 const { digest } = require('./otp.provider');
 const { verifyPassword } = require('../auth/password');
+const { displayPhone } = require('./phone');
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const RESEND_MS = 60 * 1000;
@@ -21,10 +22,10 @@ const seconds = (ms) => Math.max(1, Math.ceil(ms / 1000));
  * per hour, wrong tries, single use); the provider only delivers and checks.
  * Codes and phone numbers are never logged.
  */
-function createPhoneOtpService({ PhoneOtp, PhoneSignupTicket, provider, now = () => new Date() }) {
+function createPhoneOtpService({ UserAccount, PhoneOtp, PhoneSignupTicket, provider, now = () => new Date() }) {
   function requireProvider() { if (!provider) fail('OTP_DELIVERY_UNAVAILABLE'); return provider; }
 
-  async function request({ phoneKey, purpose, userId }) {
+  async function request({ phoneKey, purpose, userId, credentialVersion }) {
     const sender = requireProvider();
     const at = now();
     const existing = await PhoneOtp.findOne({ phoneKey, purpose }).lean();
@@ -40,37 +41,49 @@ function createPhoneOtpService({ PhoneOtp, PhoneSignupTicket, provider, now = ()
     const expiresAt = new Date(at.getTime() + CODE_TTL_MS);
     const fields = { provider: sender.name, expiresAt, attempts: 0, lastSentAt: at, windowStartedAt,
       sendsInWindow: windowOpen ? existing.sendsInWindow + 1 : 1,
-      purgeAt: new Date(Math.max(expiresAt.getTime(), windowStartedAt.getTime() + WINDOW_MS)) };
+      purgeAt: new Date(Math.max(expiresAt.getTime(), windowStartedAt.getTime() + WINDOW_MS)),
+      ...(userId ? { userId } : {}), ...(credentialVersion === undefined ? {} : { credentialVersion }) };
     // Reserve the send first, so two quick taps cannot both send an SMS.
     let record;
     if (existing) {
       record = await PhoneOtp.findOneAndUpdate({ _id: existing._id, lastSentAt: existing.lastSentAt },
-        { $set: { ...fields, ...(userId ? { userId } : {}) }, $unset: { codeDigest: '', ...(userId ? {} : { userId: '' }) } },
+        { $set: fields, $unset: { codeDigest: '', ...(userId ? {} : { userId: '' }) } },
         { returnDocument: 'after' }).lean();
       if (!record) fail('OTP_RESEND_TOO_SOON', { retryAfterSeconds: seconds(RESEND_MS) });
     } else {
       try {
-        record = (await PhoneOtp.create({ phoneKey, purpose, ...fields, ...(userId ? { userId } : {}) })).toObject();
+        record = (await PhoneOtp.create({ phoneKey, purpose, ...fields })).toObject();
       } catch (error) {
         if (error.code === 11000) fail('OTP_RESEND_TOO_SOON', { retryAfterSeconds: seconds(RESEND_MS) });
         throw error;
       }
     }
     const sent = await sender.send(phoneKey);
-    if (sent.codeDigest) await PhoneOtp.updateOne({ _id: record._id }, { $set: { codeDigest: sent.codeDigest } });
+    if (sent.codeDigest) await PhoneOtp.updateOne({ _id: record._id, lastSentAt: at }, { $set: { codeDigest: sent.codeDigest } });
     return { sent: true, resendAfterSeconds: seconds(RESEND_MS), expiresInSeconds: seconds(CODE_TTL_MS) };
   }
 
-  /** Checks and uses up a code. Any failure is the same INVALID_OTP. */
-  async function verify({ phoneKey, purpose, code, userId }) {
+  /** Counts attempts immediately and lets the caller claim a valid code with its transaction. */
+  async function checkCode({ phoneKey, purpose, code, userId, credentialVersion, sentSince }) {
+    if (!provider && purpose === 'reset') fail('INVALID_OTP');
     const sender = requireProvider();
-    const at = now();
     const record = await PhoneOtp.findOneAndUpdate({ phoneKey, purpose, provider: sender.name,
-      expiresAt: { $gt: at }, attempts: { $lt: MAX_ATTEMPTS }, ...(userId ? { userId } : {}) },
+      expiresAt: { $gt: now() }, attempts: { $lt: MAX_ATTEMPTS }, ...(userId ? { userId } : {}),
+      ...(credentialVersion === undefined ? {} : { credentialVersion }),
+      ...(sentSince ? { lastSentAt: { $gte: sentSince } } : {}) },
     { $inc: { attempts: 1 } }, { returnDocument: 'after' }).lean();
     if (!record || !await sender.verify(phoneKey, code, record)) fail('INVALID_OTP');
-    const used = await PhoneOtp.updateOne({ _id: record._id, expiresAt: { $gt: at } }, { $set: { expiresAt: at } });
-    if (used.modifiedCount !== 1) fail('INVALID_OTP');
+    return async (session) => {
+      const at = now();
+      const used = await PhoneOtp.updateOne({ _id: record._id, lastSentAt: record.lastSentAt, expiresAt: { $gt: at } },
+        { $set: { expiresAt: at } }, { session });
+      if (used.modifiedCount !== 1) fail('INVALID_OTP');
+    };
+  }
+
+  async function verify(input) {
+    const consume = await checkCode(input);
+    await consume();
   }
 
   async function issueSignupTicket(phoneKey) {
@@ -102,7 +115,13 @@ function createPhoneOtpService({ PhoneOtp, PhoneSignupTicket, provider, now = ()
     return false;
   }
 
-  return { request, verify, issueSignupTicket, consumeSignupTicket, confirmUser };
+  async function verifySignup(phoneKey, code) {
+    await verify({ phoneKey, purpose: 'signin', code });
+    if (await UserAccount.exists({ phoneKey })) return { status: 'account_exists' };
+    return { status: 'new_account', phone: displayPhone(phoneKey), ...await issueSignupTicket(phoneKey) };
+  }
+
+  return { request, verify, verifySignup, checkCode, consumeSignupTicket, confirmUser };
 }
 
 module.exports = { createPhoneOtpService };

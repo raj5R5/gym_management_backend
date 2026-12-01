@@ -3,7 +3,7 @@ const { gymCalendar } = require('../gymDashboard/dashboard.period');
 
 /**
  * Links the member and trainer records a gym made for this phone number to
- * the account that just proved it owns the number by SMS code. A record is
+ * the account with that verified phone number. A record is
  * linked only when nobody holds it yet; an existing link is never replaced.
  */
 function createProfileLinker({ UserAccount, GymAccess, Gym, MemberProfile, TrainerProfile, logger }) {

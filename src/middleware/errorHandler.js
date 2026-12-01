@@ -113,7 +113,7 @@ const publicErrors = {
   PHONE_ALREADY_REGISTERED: [409, 'This phone number is already used by another account.'],
   PHONE_NOT_VERIFIED: [409, 'Add and verify a phone number first.'],
   EMAIL_NOT_SET: [409, 'Add an email address first.'],
-  PASSWORD_NOT_SET: [409, 'This account signs in with a phone code and has no password.'],
+  PASSWORD_NOT_SET: [409, 'Use Forgot password to set a password for this account.'],
   ACCOUNT_NEEDS_SIGN_IN_METHOD: [409, 'Keep an email or a verified phone so you can sign in.'],
   GYM_QR_NOT_RECOGNISED: [404, 'This is not a MuscleDesk gym QR, or the gym has replaced it.'],
   NOT_A_MEMBER_HERE: [403, 'You are not an active member of this gym.'],
@@ -172,6 +172,7 @@ function errorHandler(error, req, res, next) {
   } else if (Object.hasOwn(publicErrors, error.code)) {
     [status, message] = publicErrors[error.code];
     code = error.code;
+    if (code === 'INVALID_CREDENTIALS' && req.validated?.body?.phone) message = 'Invalid phone number or password.';
   }
 
   if (status >= 500) req.log?.error({ err: error, requestId: req.id }, 'Request failed');

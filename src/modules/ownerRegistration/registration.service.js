@@ -5,20 +5,17 @@ const { nameKey } = require('../gyms/gym.service');
 function fail(code) { const error = new Error('Owner registration failed.'); error.code = code; throw error; }
 function createOwnerRegistrationService({ UserAccount, Gym, GymAccess, hash = hashPassword, otpService }) {
   return {
-    /**
-     * A gym owner who signed up with a verified phone: no password, email optional.
-     * The sign-up ticket is used up in the same transaction as the new account.
-     */
     /** A member or trainer account for a verified phone; gym access comes from linking or joining. */
     async registerAccountByPhone(data) {
       if (!otpService) fail('OTP_DELIVERY_UNAVAILABLE');
+      const passwordHash = await hash(data.password);
       const session = await UserAccount.db.startSession();
       let created;
       try {
         await session.withTransaction(async () => {
           const phoneKey = await otpService.consumeSignupTicket(data.signupToken, session);
           if (await UserAccount.exists({ phoneKey }).session(session)) fail('PHONE_ALREADY_REGISTERED');
-          const [user] = await UserAccount.create([{ displayName: data.displayName, status: 'active',
+          const [user] = await UserAccount.create([{ displayName: data.displayName, passwordHash, status: 'active',
             phone: `+91${phoneKey}`, phoneKey, phoneVerifiedAt: new Date() }], { session });
           created = user.toObject();
         }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
@@ -28,15 +25,17 @@ function createOwnerRegistrationService({ UserAccount, Gym, GymAccess, hash = ha
         throw error;
       } finally { await session.endSession(); }
     },
+    /** A gym owner with a verified phone, a password and an optional email. */
     async registerByPhone(data) {
       if (!otpService) fail('OTP_DELIVERY_UNAVAILABLE');
+      const passwordHash = await hash(data.password);
       const session = await UserAccount.db.startSession();
       let created;
       try {
         await session.withTransaction(async () => {
           const phoneKey = await otpService.consumeSignupTicket(data.signupToken, session);
           if (await UserAccount.exists({ phoneKey }).session(session)) fail('PHONE_ALREADY_REGISTERED');
-          const [user] = await UserAccount.create([{ displayName: data.ownerFullName, status: 'active',
+          const [user] = await UserAccount.create([{ displayName: data.ownerFullName, passwordHash, status: 'active',
             phone: `+91${phoneKey}`, phoneKey, phoneVerifiedAt: new Date(), ...(data.email ? { email: data.email } : {}) }], { session });
           const [gym] = await Gym.create([{ name: data.gymName, nameKey: nameKey(data.gymName), status: 'active',
             ...(data.gymContactPhone === undefined ? {} : { contact: { phone: data.gymContactPhone } }),

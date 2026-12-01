@@ -4,7 +4,7 @@ const { freshRefreshToken, digestToken, issueAccessToken, verifyAccessToken } = 
 function denied(code = 'INVALID_AUTHENTICATION') {
   const error = new Error('Authentication failed.'); error.code = code; return error;
 }
-function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTokenRecord, config, logger, loginThrottle }) {
+function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTokenRecord, config, logger, loginThrottle, linker }) {
   function securityEvent(event, outcome, audit = {}, { userId, sessionId, reason } = {}) {
     (audit.logger || logger)?.info({ event, outcome, requestId: audit.requestId,
       ...(userId ? { userId: String(userId) } : {}),
@@ -37,7 +37,8 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
       clientType: session.clientType, refreshExpiresAt: expiresAt,
       expiresIn: config.accessTokenTtl, tokenType: 'Bearer' };
   }
-  async function startSession(user, client, audit) {
+  async function startSession(user, client, audit, { linkProfiles = false } = {}) {
+    if (linkProfiles) await linker?.linkForPhone(user._id);
     const now = new Date();
     const raw = freshRefreshToken();
     const expiresAt = new Date(now.getTime() + config.sessionTtl * 1000);
@@ -62,28 +63,19 @@ function createAuthService({ UserAccount, GymAccess, Gym, AuthSession, RefreshTo
       if (!result.modifiedCount) { const error = new Error('Password already provisioned.'); error.code = 'PASSWORD_ALREADY_SET'; throw error; }
       return { passwordProvisioned: true };
     },
-    async login({ email, password, client }, audit) {
-      await loginThrottle?.check(email);
-      const user = await UserAccount.findOne({ normalizedEmail: normalizeEmail(email) }).select('+passwordHash').lean();
+    async login({ email, phone, password, client }, audit) {
+      const identifier = phone ?? normalizeEmail(email);
+      await loginThrottle?.check(identifier);
+      const filter = phone ? { phoneKey: phone, phoneVerifiedAt: { $type: 'date' } } : { normalizedEmail: identifier };
+      const user = await UserAccount.findOne(filter).select('+passwordHash').lean();
       const valid = await verifyPassword(user?.passwordHash, password);
       if (!valid || user?.status !== 'active') {
         securityEvent('auth.login', 'failure', audit);
-        await loginThrottle?.failed(email);
+        await loginThrottle?.failed(identifier);
         throw denied('INVALID_CREDENTIALS');
       }
-      await loginThrottle?.succeeded(email);
-      return startSession(user, client, audit);
-    },
-    /** Signs in the account with this verified phone; null when there is none. */
-    async signInVerifiedPhone(phoneKey, client, audit, beforeSession) {
-      const user = await UserAccount.findOne({ phoneKey, phoneVerifiedAt: { $exists: true } }).lean();
-      if (!user) return null;
-      if (user.status !== 'active') {
-        securityEvent('auth.login', 'failure', audit, { reason: 'inactive' });
-        throw denied('INVALID_CREDENTIALS');
-      }
-      await beforeSession?.(user._id);
-      return startSession(user, client, audit);
+      await loginThrottle?.succeeded(identifier);
+      return startSession(user, client, audit, { linkProfiles: Boolean(phone) });
     },
     startSession,
     async refresh(raw, clientType, audit) {

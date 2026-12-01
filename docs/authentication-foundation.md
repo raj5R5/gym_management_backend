@@ -27,12 +27,12 @@ Refresh credentials are opaque 32-byte cryptographically random values. Only SHA
 | Method | Path | Behavior |
 | --- | --- | --- |
 | POST | `/api/v1/user-accounts/:userId/password` | Bootstrap-only initial password provisioning |
-| POST | `/api/v1/auth/login` | Login with email/password |
+| POST | `/api/v1/auth/login` | Login with a password and either an email or a verified phone |
 | POST | `/api/v1/auth/refresh` | Rotate refresh credential |
 | POST | `/api/v1/auth/logout` | Revoke current session and refresh chain |
 | GET | `/api/v1/auth/me` | Bearer-authenticated current identity and active gym access |
 
-Passwords are accepted only at provisioning/login boundaries, never logged or echoed. Initial provisioning accepts `password` of 1–128 characters, hashes with Argon2id (64 MiB memory, three iterations, parallelism one), and refuses replacement of an existing hash. By the owner's decision there are no strength rules (no minimum beyond one character, no blocklist); the per-email login lock limits guessing. Passwords are preserved exactly, including spaces. It does not activate an inactive account. Existing passwordless accounts need provisioning before they can log in. No reset/change/recovery workflow exists yet.
+Passwords are never logged or echoed. Initial provisioning accepts `password` of 1–128 characters, hashes with Argon2id (64 MiB memory, three iterations, parallelism one), and refuses replacement of an existing hash. Passwords are preserved exactly, including spaces. The login lock limits guessing per email or phone. Provisioning leaves account status unchanged. Existing passwordless accounts with a verified phone can use [phone recovery](phone-sign-in.md) to set their first password.
 
 Provisioning and all existing bootstrap domain routes are absent from the main API listener, even when bootstrap is enabled. They require `ENABLE_BOOTSTRAP_ROUTES=true`, development/test, and a separate listener bound to `127.0.0.1` on `BOOTSTRAP_PORT` (default 3002). Direct loopback checks remain as defense in depth. Configuration rejects bootstrap enablement in staging/production and equal API/bootstrap ports.
 
@@ -40,7 +40,7 @@ Local development/bootstrap clients must use `http://127.0.0.1:3002` for provisi
 
 ## Native client flow
 
-Login body: `email`, `password`, optional `client: "mobile"`. Without a client field, requests without Origin use native delivery. The API returns safe user/gym-access DTOs, access JWT, refresh credential, token type, and access lifetime. Store the refresh credential using platform-backed secure storage and keep access credentials in memory where practical.
+The login body includes `email` or `phone`, plus `password` and optional `client: "mobile"`. Without a client field, requests without Origin use native delivery. The API returns safe user/gym-access DTOs, access JWT, refresh credential, token type, and access lifetime. Store the refresh credential using platform-backed secure storage and keep access credentials in memory where practical.
 
 Refresh body: `refreshToken`. The API rotates it and returns replacement credentials. Logout accepts a Bearer access JWT, a refresh credential, or both. Refresh credentials remain usable for logout when the access JWT has expired. Signed expired JWTs may identify a session for revocation only; normal authentication still enforces expiration.
 
@@ -50,7 +50,7 @@ Native credential delivery is rejected for requests carrying a browser Origin he
 
 ## Web client flow
 
-Login body: `email`, `password`, optional `client: "web"`. Without a client field, requests carrying Origin use web delivery. Origin must match an explicit `ALLOWED_ORIGINS` entry. Access JWT is returned in JSON; refresh credential is delivered only in a `__Secure-gymRefresh` cookie with Secure, HttpOnly, SameSite=Strict, and `/api/v1/auth` path.
+The login body includes `email` or `phone`, plus `password` and optional `client: "web"`. Without a client field, requests carrying Origin use web delivery. Origin must match an explicit `ALLOWED_ORIGINS` entry. The API returns the access JWT in JSON and delivers the refresh credential in a `__Secure-gymRefresh` cookie with Secure, HttpOnly, SameSite=Strict, and `/api/v1/auth` path.
 
 Refresh/logout use that cookie with an empty JSON body and trusted Origin. Cookie credentials and body credentials cannot be mixed. Cookies are always Secure, including development; use local HTTPS for web clients rather than weakening cookie security. Deploy frontend/API on a same-site HTTPS topology compatible with SameSite=Strict. Cross-site cookie deployment is outside this milestone.
 
@@ -70,7 +70,7 @@ Reuse or concurrent rotation of the same old token revokes the affected session.
 
 Login: 30 requests per IP per 15 minutes. Refresh: 60 per IP per minute. Password provisioning: 20 per IP per 15 minutes, behind bootstrap restrictions. General API limits remain in place. Limiter state is per process; deploy shared enforcement before scaling across instances. Proxy trust remains disabled pending reviewed deployment configuration.
 
-No logout-all, password recovery, email verification, invitation delivery, signing-key rotation, or role authorization middleware is implemented. These need separate approved milestones before production onboarding. Existing data is retained. Startup adds authentication session/token indexes, then verifies the normalized-email and user/gym unique identity constraints independently of bootstrap mode. Missing identity constraints stop startup before either HTTP listener opens.
+Startup adds authentication session/token indexes, then verifies the normalized-email and user/gym unique identity constraints independently of bootstrap mode. Missing identity constraints stop startup before either HTTP listener opens.
 
 Before the first production startup, run the explicit additive identity migration:
 

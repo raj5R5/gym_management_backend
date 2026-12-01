@@ -22,5 +22,6 @@ const mobile = z.string().transform((value, context) => {
   if (!key) { context.addIssue({ code: 'custom', message: 'Enter a 10-digit Indian mobile number' }); return z.NEVER; }
   return key;
 });
+const otpCode = z.string().regex(/^\d{4,8}$/);
 
-module.exports = { indianMobileKey, displayPhone, mobile };
+module.exports = { indianMobileKey, displayPhone, mobile, otpCode };

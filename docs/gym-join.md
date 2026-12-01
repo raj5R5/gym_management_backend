@@ -1,17 +1,18 @@
 # Joining a gym (members and trainers)
 
-People sign in with a phone code (see `phone-sign-in.md`). How they get into a
-gym:
+People verify their phone during sign-up and log in with a password. See
+[`phone-sign-in.md`](phone-sign-in.md).
 
 ## 1. The gym already added their number: automatic link
 
-When an account proves its phone by SMS code, every **active, unlinked**
+For an account with a verified phone, **active, unlinked**
 member and trainer record with that number (`phoneKey`, last 10 digits) in an
 active gym is linked to the account and given gym access (`member` /
 `trainer`). This runs:
 
 - at `POST /auth/phone/register-account` (new member/trainer account),
-- at every phone sign-in (`/auth/otp/verify` for an existing account),
+- at phone/password login (`POST /auth/login` with `phone`),
+- after a successful phone password reset,
 - after `POST /account/phone/confirm` (adding a phone to an account),
 - at `POST /account/link-profiles` ("Check again" in the app).
 
@@ -20,7 +21,7 @@ an under-18 member, a record in an inactive gym, or a gym where the account
 already has access (an owner keeps their admin access). Each link is one
 transaction; the set-once `userId` is written only while still empty.
 
-`POST /auth/phone/register-account` `{ signupToken, displayName }` returns the
+`POST /auth/phone/register-account` `{ signupToken, displayName, password }` returns the
 session (as sign-in) plus `linked: [{ gymId, gymName, role }]`. With nothing
 linked the account has no gym yet.
 

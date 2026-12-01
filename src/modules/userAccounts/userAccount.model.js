@@ -11,7 +11,7 @@ const userAccountSchema = new Schema({
   status: { type: String, enum: accountStatuses, required: true, default: 'inactive' },
   // Set once the owner enters the code emailed to this address.
   emailVerifiedAt: { type: Date },
-  // Indian mobile used to sign in with a one-time code: +91 and its 10 digits.
+  // Verified Indian mobile used for sign-in and recovery: +91 and its 10 digits.
   phone: { type: String, match: /^\+91[6-9][0-9]{9}$/ },
   phoneKey: { type: String, match: /^[6-9][0-9]{9}$/ },
   phoneVerifiedAt: { type: Date },
