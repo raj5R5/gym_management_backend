@@ -48,4 +48,25 @@ async function dropUniqueVisitDayIndex(MemberVisit) {
   }
 }
 
-module.exports = { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys, dropUniqueVisitDayIndex };
+/**
+ * Members linked by phone before linking copied the verification: their
+ * account proved the same number by SMS, so mark the member's phone verified.
+ */
+async function backfillLinkedPhoneVerification(MemberProfile, UserAccount, logger) {
+  const rows = await MemberProfile.find({ userId: { $exists: true }, phoneKey: { $exists: true },
+    phoneVerifiedAt: { $exists: false } }).select('_id userId phoneKey').limit(5000).lean();
+  let fixed = 0;
+  for (const row of rows) {
+    const user = await UserAccount.findOne({ _id: row.userId, phoneKey: row.phoneKey, phoneVerifiedAt: { $type: 'date' } })
+      .select('phoneVerifiedAt').lean();
+    if (!user) continue;
+    const result = await MemberProfile.updateOne({ _id: row._id, phoneKey: row.phoneKey, phoneVerifiedAt: { $exists: false } },
+      { $set: { phoneVerifiedAt: user.phoneVerifiedAt } });
+    fixed += result.modifiedCount;
+  }
+  if (fixed) logger?.info({ fixed }, 'Linked member phones marked verified');
+  return fixed;
+}
+
+module.exports = { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys, dropUniqueVisitDayIndex,
+  backfillLinkedPhoneVerification };

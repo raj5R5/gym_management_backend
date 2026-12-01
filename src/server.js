@@ -4,7 +4,8 @@ const { createDatabase } = require('./config/database');
 const { createApp, createBootstrapApp } = require('./app');
 const { initializePasswords } = require('./modules/auth/password');
 const { verifyIdentityIndexes, migrateIdentityIndexes } = require('./config/identityIndexes');
-const { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys, dropUniqueVisitDayIndex } = require('./modules/members/member.migrations');
+const { dropUniqueMemberCodeIndex, backfillMemberPhoneKeys, backfillTrainerPhoneKeys, dropUniqueVisitDayIndex,
+  backfillLinkedPhoneVerification } = require('./modules/members/member.migrations');
 
 function flushLogger(logger) {
   return new Promise((resolve, reject) => logger.flush((error) => error ? reject(error) : resolve()));
@@ -139,6 +140,8 @@ async function startServer({
       ]);
       await backfillMemberPhoneKeys(database.connection.models.MemberProfile, logger);
       await backfillTrainerPhoneKeys(database.connection.models.TrainerProfile);
+      await backfillLinkedPhoneVerification(database.connection.models.MemberProfile,
+        database.connection.models.UserAccount, logger);
     }
     if (config.enableBootstrapRoutes && ['development', 'test'].includes(config.nodeEnv)) {
       bootstrapApp = createBootstrapApp({ config, logger, database });

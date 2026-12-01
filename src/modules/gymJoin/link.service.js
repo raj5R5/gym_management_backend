@@ -13,7 +13,7 @@ function createProfileLinker({ UserAccount, GymAccess, Gym, MemberProfile, Train
     catch { return false; }
   }
 
-  async function linkOne(userId, gymId, role, Profile, profileId) {
+  async function linkOne(userId, gymId, role, Profile, profileId, phoneVerifiedAt) {
     const session = await UserAccount.db.startSession();
     try {
       let linked = false;
@@ -21,8 +21,10 @@ function createProfileLinker({ UserAccount, GymAccess, Gym, MemberProfile, Train
         linked = false;
         // Someone already working in this gym keeps the access they have.
         if (await GymAccess.exists({ userId, gymId }).session(session)) return;
+        // The account proved this phone number by SMS, so the member record's phone is verified too.
+        const set = role === 'member' && phoneVerifiedAt ? { userId, phoneVerifiedAt } : { userId };
         const taken = await Profile.updateOne({ _id: profileId, gymId, status: 'active', userId: { $exists: false } },
-          { $set: { userId } }, { session, overwriteImmutable: true });
+          { $set: set }, { session, overwriteImmutable: true });
         if (taken.modifiedCount !== 1) return;
         await GymAccess.create([{ userId, gymId, role, status: 'active' }], { session });
         linked = true;
@@ -58,7 +60,7 @@ function createProfileLinker({ UserAccount, GymAccess, Gym, MemberProfile, Train
     for (const member of members) {
       // Under-18 members stay unlinked until guardian consent is supported.
       if (!gyms.has(String(member.gymId)) || !await adult(member, member.gymId)) continue;
-      if (await linkOne(user._id, member.gymId, 'member', MemberProfile, member._id)) {
+      if (await linkOne(user._id, member.gymId, 'member', MemberProfile, member._id, user.phoneVerifiedAt)) {
         linked.push({ gymId: String(member.gymId), gymName: gyms.get(String(member.gymId)), role: 'member' });
       }
     }

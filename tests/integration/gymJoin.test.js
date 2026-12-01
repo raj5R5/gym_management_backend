@@ -10,6 +10,7 @@ const { createLogger } = require('../../src/config/logger');
 const { createApp } = require('../../src/app');
 const { initializePasswords, hashPassword } = require('../../src/modules/auth/password');
 const { digest } = require('../../src/modules/phoneOtp/otp.provider');
+const { backfillLinkedPhoneVerification } = require('../../src/modules/members/member.migrations');
 
 let isolated, database, config, models, app, passwordHash, gym, owner;
 const password = randomBytes(24).toString('base64url');
@@ -73,7 +74,10 @@ test('a member the gym added is linked the moment they sign up with that phone',
   const data = await phoneSignup('9876543210');
   assert.deepEqual(data.linked, [{ gymId: String(gym._id), gymName: 'Iron Den', role: 'member' }]);
   assert.deepEqual(roles(data), [`${gym._id}:member`]);
-  assert.equal(String((await models.MemberProfile.findById(record._id)).userId), data.user.id);
+  const linkedRecord = await models.MemberProfile.findById(record._id);
+  assert.equal(String(linkedRecord.userId), data.user.id);
+  // The member proved this number by SMS, so the owner no longer sees "Verify phone".
+  assert.ok(linkedRecord.phoneVerifiedAt instanceof Date);
   // The member app reads its own home straight away.
   assert.equal((await get(`/api/v1/me/gyms/${gym._id}/home`, data.accessToken)).status, 200);
 });
@@ -246,4 +250,17 @@ test('names are shown without an empty or placeholder last name', () => {
   assert.equal(personName({ firstName: 'Ravi' }), 'Ravi');
   assert.equal(personName({ firstName: 'Ravi', lastName: '.' }), 'Ravi');
   assert.equal(personName({ firstName: ' Ravi ', lastName: 'Kumar' }), 'Ravi Kumar');
+});
+
+test('members linked before verification was copied are repaired once at startup', async () => {
+  const record = await member();
+  const data = await phoneSignup('9876543210');
+  // As an older link left it: linked, but the member record's phone not marked verified.
+  await models.MemberProfile.collection.updateOne({ _id: record._id }, { $unset: { phoneVerifiedAt: '' } });
+  const stranger = await models.MemberProfile.create({ gymId: gym._id, memberCode: 'M0099', firstName: 'Other',
+    phone: '9000000099', phoneKey: '9000000099', status: 'active', userId: data.user.id });
+  assert.equal(await backfillLinkedPhoneVerification(models.MemberProfile, models.UserAccount), 1);
+  assert.ok((await models.MemberProfile.findById(record._id)).phoneVerifiedAt instanceof Date);
+  // A record whose phone is not the account's verified phone stays unverified.
+  assert.equal((await models.MemberProfile.findById(stranger._id)).phoneVerifiedAt, undefined);
 });
